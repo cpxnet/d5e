@@ -1,0 +1,437 @@
+[2026-03-23 17:25:11] 📋 ==================================================
+[2026-03-23 17:25:11] 📋 构建开始
+[2026-03-23 17:25:11] 📋 ==================================================
+[2026-03-23 17:25:11] 📋 日志文件: /workspace/logs/build/build_20260323_172511.log
+[2026-03-23 17:25:11] 📋 入口文件: /workspace/scripts/main.lua
+[2026-03-23 17:25:11] 📋 脚本目录: /workspace/scripts
+[2026-03-23 17:25:11] 📋 工作目录: /workspace
+[2026-03-23 17:25:11] 📋 MCP 环境: production
+[2026-03-23 17:25:11] 📋 纹理压缩限制: 每次最多 10 张
+[2026-03-23 17:25:11] 📋 步骤 1: 验证入口 Lua 文件存在
+[2026-03-23 17:25:11] ✅ 入口文件存在
+[2026-03-23 17:25:11] 📋 ⏱️  耗时: 0.01s
+[2026-03-23 17:25:11] 📋 步骤 2: 验证 Lua 文件包含 Start() 函数
+[2026-03-23 17:25:11] ✅ Start() 函数验证通过
+[2026-03-23 17:25:11] 📋 ⏱️  耗时: 0.01s
+[2026-03-23 17:25:11] 📋 步骤 3: 验证 scripts 目录存在
+[2026-03-23 17:25:11] ✅ scripts 目录存在
+[2026-03-23 17:25:12] ⚠️ 发现 2 个超大 Lua 文件（>2000 行），建议进行模块化拆分重构：
+[2026-03-23 17:25:12] ⚠️   scripts/BattleManager.lua	2586 行
+[2026-03-23 17:25:12] ⚠️   scripts/screens/CharBuilderScreen.lua	2042 行
+[2026-03-23 17:25:12] 📋 ⏱️  耗时: 0.56s
+[2026-03-23 17:25:12] 📋 步骤 4: 启动 Lua LSP watch 模式
+[2026-03-23 17:25:12] 📋 LSP watch 已运行 (PID: 673)
+[2026-03-23 17:25:12] ✅ Lua LSP 检查通过: 0 个错误
+[2026-03-23 17:25:12] 📋 ⏱️  耗时: 0.05s
+[2026-03-23 17:25:12] 📋 步骤 5: 检查并初始化 .project 目录
+[2026-03-23 17:25:12] ✅ .project 目录已正确初始化
+[2026-03-23 17:25:12] 📋 ⏱️  耗时: 0.02s
+[2026-03-23 17:25:12] 📋 步骤 5.6: 检查/更新 multiplayer 配置
+[2026-03-23 17:25:12] ✅ 使用本地已有的 multiplayer 配置
+[2026-03-23 17:25:12] 📋 ⏱️  耗时: 0.02s
+[2026-03-23 17:25:12] 📋 步骤 6: 更新 project.json 的 entry
+[2026-03-23 17:25:12] 📋 更新 project.json: /workspace/.project/project.json
+[2026-03-23 17:25:12] 📋   设置 entry: main.lua
+[2026-03-23 17:25:12] ✅ project.json 更新完成
+[2026-03-23 17:25:12] 📋 步骤 6.1: 检查 project_id 一致性
+[2026-03-23 17:25:12] ✅ project_id 一致性检查通过: p_g9n1
+[2026-03-23 17:25:12] 📋 ⏱️  耗时: 0.06s
+[2026-03-23 17:25:12] 📋 步骤 7: 调用 project_builder.py 进行构建
+[2026-03-23 17:25:12] 📋 已设置 AssetsCooking 可执行权限: /home/Maker/.sce/build/AssetsCooking
+[2026-03-23 17:25:12] 📋 执行脚本: /home/Maker/.sce/build/project_builder.py
+[2026-03-23 17:25:12] 📋 参数: --project /workspace --platform all --cooking /home/Maker/.sce/build/AssetsCooking --cooking-limit 10 --no-7z
+[2026-03-23 17:25:12] 📋 Python: python3
+[2026-03-23 17:25:23] 📋 project_builder.py stdout:
+[2026-03-23 17:25:23] 📋   [INFO] 开始构建项目: /workspace [平台: all]
+[2026-03-23 17:25:23] 📋   [INFO] [1/13] 初始化构建目录...
+[2026-03-23 17:25:23] 📋   [INFO]   完成 (0.03s)
+[2026-03-23 17:25:23] 📋   [INFO] [2/13] 加载配置...
+[2026-03-23 17:25:23] 📋   [INFO]   解析平台配置: all
+[2026-03-23 17:25:23] 📋   [INFO]   项目: p_g9n1 v1.0.0
+[2026-03-23 17:25:23] 📋   [INFO]   入口: main.lua
+[2026-03-23 17:25:23] 📋   [INFO]   输出: /workspace/.project/../dist/1.0.0
+[2026-03-23 17:25:23] 📋   [INFO]   构建号: 94
+[2026-03-23 17:25:23] 📋   [INFO]   完成 (0.03s)
+[2026-03-23 17:25:23] 📋   [INFO] [3/13] 加载远程资源...
+[2026-03-23 17:25:23] 📋   [INFO]   加载远端来源: engine (tag: stable)
+[2026-03-23 17:25:23] 📋   [INFO]     导入 4 个远端资源: engine
+[2026-03-23 17:25:23] 📋   [INFO]   加载远端来源: engine-res (tag: stable)
+[2026-03-23 17:25:23] 📋   [INFO]     导入 1224 个远端资源: engine-res
+[2026-03-23 17:25:23] 📋   [INFO]   加载远端来源: official-res (tag: stable)
+[2026-03-23 17:25:23] 📋   [INFO]     导入 25358 个远端资源: official-res
+[2026-03-23 17:25:23] 📋   [INFO]   完成 (3.31s)
+[2026-03-23 17:25:23] 📋   [INFO] [4/13] 扫描本地资源...
+[2026-03-23 17:25:23] 📋   [INFO]   扫描目录: ../assets (prefix: ../assets)
+[2026-03-23 17:25:23] 📋   [INFO]   扫描目录: ../scripts (prefix: ../scripts)
+[2026-03-23 17:25:23] 📋   [INFO]   发现资源: 232 个
+[2026-03-23 17:25:23] 📋   [INFO]   完成 (2.52s)
+[2026-03-23 17:25:23] 📋   [INFO] [5/13] 处理配置文件运行时变体...
+[2026-03-23 17:25:23] 📋   [INFO]   处理配置文件运行时变体: settings.json
+[2026-03-23 17:25:23] 📋   [INFO]     UUID: 496N6DYxR5OLUx3Zf0O5oA, hash: 82e0a33f
+[2026-03-23 17:25:23] 📋   [INFO]     自动添加 #config 到 preload_groups
+[2026-03-23 17:25:23] 📋   [INFO]   完成 (0.03s)
+[2026-03-23 17:25:23] 📋   [INFO] [6/13] 解析别名...
+[2026-03-23 17:25:23] 📋   [INFO]   解析别名: 0 个
+[2026-03-23 17:25:23] 📋   [INFO]   完成 (0.00s)
+[2026-03-23 17:25:23] 📋   [INFO] [7/13] 分配分组...
+[2026-03-23 17:25:23] 📋   [INFO]   添加远端资源: 1224 个
+[2026-03-23 17:25:23] 📋   [INFO]   分组完成，总资源: 1457 个
+[2026-03-23 17:25:23] 📋   [INFO]   完成 (0.01s)
+[2026-03-23 17:25:23] 📋   [INFO] [8/13] 展开引用...
+[2026-03-23 17:25:23] 📋   [INFO]   递归收集 uuid:// 和 alias:// 引用...（全量模式（兼容旧二进制））
+[2026-03-23 17:25:23] 📋   [INFO]   #blocking 组: 987 个阻塞类型资源
+[2026-03-23 17:25:23] 📋   [INFO]   完成 (0.08s)
+[2026-03-23 17:25:23] 📋   [INFO] [9/13] 资产烘焙...
+[2026-03-23 17:25:23] 📋   [INFO]   使用 AssetsCooking: /home/Maker/.sce/build/AssetsCooking
+[2026-03-23 17:25:23] 📋   [INFO]   发现 120 个纹理文件
+[2026-03-23 17:25:23] 📋   [INFO]   生成 tasks.json: 120 个任务
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [DYq3QTDbo1hVzgWdZMuGQHkC_de1489cf@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [DYq3QTDbo1hVzgWdZMuGQHkC_de1489cf@android]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [DYq3QTDbo1hVzgWdZMuGQHkC_de1489cf@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [AuxgydMwLn7Qvry8dH1SrLRD_50ba1883@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [AuxgydMwLn7Qvry8dH1SrLRD_50ba1883@android]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [AuxgydMwLn7Qvry8dH1SrLRD_50ba1883@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [D98XCXEEBH9WFcE75YF03srV_414909a5@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [D98XCXEEBH9WFcE75YF03srV_414909a5@android]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [D98XCXEEBH9WFcE75YF03srV_414909a5@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [A9WsAYuVZI5taTar_E7kZE2u_de87c9ff@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [A9WsAYuVZI5taTar_E7kZE2u_de87c9ff@android]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [A9WsAYuVZI5taTar_E7kZE2u_de87c9ff@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [FQB78cZ1pKlvSwm8_WUSaWCa_5cd91c0f@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [FQB78cZ1pKlvSwm8_WUSaWCa_5cd91c0f@android]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [FQB78cZ1pKlvSwm8_WUSaWCa_5cd91c0f@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [Fa1hQYK2clKLaJ62HO84v54q_2c250962@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [Fa1hQYK2clKLaJ62HO84v54q_2c250962@android]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [Fa1hQYK2clKLaJ62HO84v54q_2c250962@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [HS2XkfxAPwQp8LsDATh3bOLd_ee42646d@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [HS2XkfxAPwQp8LsDATh3bOLd_ee42646d@android]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [HS2XkfxAPwQp8LsDATh3bOLd_ee42646d@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [G1F1cXGu8GLwIiR9f7FY-bo3_9d2a7ee4@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [G1F1cXGu8GLwIiR9f7FY-bo3_9d2a7ee4@android]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [G1F1cXGu8GLwIiR9f7FY-bo3_9d2a7ee4@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [C3GlSf2dzLYecy6LjnvjwbRd_7c657094@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [C3GlSf2dzLYecy6LjnvjwbRd_7c657094@android]: Skipped due to cooking limit
+[2026-03-23 17:25:23] 📋   [WARN]     压缩失败 [C3GlSf2dzLYecy6LjnvjwbRd_7c657094@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BXZvuWcaluYJOg2Wv9Aw51bX_ae1af345@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BXZvuWcaluYJOg2Wv9Aw51bX_ae1af345@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BXZvuWcaluYJOg2Wv9Aw51bX_ae1af345@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FO7BgWRUkhC5ZHl7-GNjIo3a_81cc1d5d@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FO7BgWRUkhC5ZHl7-GNjIo3a_81cc1d5d@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FO7BgWRUkhC5ZHl7-GNjIo3a_81cc1d5d@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ByCGcf0z0Y7wiUZJ8yVbX-NK_17d40101@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ByCGcf0z0Y7wiUZJ8yVbX-NK_17d40101@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ByCGcf0z0Y7wiUZJ8yVbX-NK_17d40101@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Cmr6ga2mpQG3DSBlpmJH8nJx_3cb37693@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Cmr6ga2mpQG3DSBlpmJH8nJx_3cb37693@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Cmr6ga2mpQG3DSBlpmJH8nJx_3cb37693@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [EB2MGT2QLYpUR5EDRktnPP6K_88800dbb@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [EB2MGT2QLYpUR5EDRktnPP6K_88800dbb@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [EB2MGT2QLYpUR5EDRktnPP6K_88800dbb@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DW-C4d56lMRtWzNdgk-hyhfS_73fa025c@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DW-C4d56lMRtWzNdgk-hyhfS_73fa025c@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DW-C4d56lMRtWzNdgk-hyhfS_73fa025c@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [AEqNcfA591TuMxGI31SbVMAU_a120b407@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [AEqNcfA591TuMxGI31SbVMAU_a120b407@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [AEqNcfA591TuMxGI31SbVMAU_a120b407@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BYlbCRUS-dHy5uIUY679vXxy_3be9ddf4@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BYlbCRUS-dHy5uIUY679vXxy_3be9ddf4@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BYlbCRUS-dHy5uIUY679vXxy_3be9ddf4@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [CjBOcT0AS7SyAMitCNSlqlaV_e610d3b5@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [CjBOcT0AS7SyAMitCNSlqlaV_e610d3b5@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [CjBOcT0AS7SyAMitCNSlqlaV_e610d3b5@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DujycS7CUlxuDnX70Pdrb5qa_ec200e92@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DujycS7CUlxuDnX70Pdrb5qa_ec200e92@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DujycS7CUlxuDnX70Pdrb5qa_ec200e92@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GbOsgY5eIgNIWL2x6xhlb-F3_0d72d0b1@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GbOsgY5eIgNIWL2x6xhlb-F3_0d72d0b1@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GbOsgY5eIgNIWL2x6xhlb-F3_0d72d0b1@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [E08KqSXDS6GfQytWs2sC0tWr_063f41d7@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [E08KqSXDS6GfQytWs2sC0tWr_063f41d7@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [E08KqSXDS6GfQytWs2sC0tWr_063f41d7@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [F35DOchpH8WI9olnhCc1RkNk_5f267513@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [F35DOchpH8WI9olnhCc1RkNk_5f267513@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [F35DOchpH8WI9olnhCc1RkNk_5f267513@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [CSQT0SFrsD7QpXYBX7AnEshr_7fc49401@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [CSQT0SFrsD7QpXYBX7AnEshr_7fc49401@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [CSQT0SFrsD7QpXYBX7AnEshr_7fc49401@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BWd8abKF9C569zZrB9-jA-0J_01dee0f4@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BWd8abKF9C569zZrB9-jA-0J_01dee0f4@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BWd8abKF9C569zZrB9-jA-0J_01dee0f4@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [EAUJuRjNgkVhgZM2V1S2LUzi_6891c441@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [EAUJuRjNgkVhgZM2V1S2LUzi_6891c441@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [EAUJuRjNgkVhgZM2V1S2LUzi_6891c441@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HG7X2ddWOaR1rXCyrHV_GGJw_ff989c3c@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HG7X2ddWOaR1rXCyrHV_GGJw_ff989c3c@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HG7X2ddWOaR1rXCyrHV_GGJw_ff989c3c@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [AE9QwdrrKQMfxMbNAVtDLCMb_8bdaa265@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [AE9QwdrrKQMfxMbNAVtDLCMb_8bdaa265@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [AE9QwdrrKQMfxMbNAVtDLCMb_8bdaa265@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [G6MPoUsVfqm1bmJK1m7Jnj0j_ff0b4b07@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [G6MPoUsVfqm1bmJK1m7Jnj0j_ff0b4b07@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [G6MPoUsVfqm1bmJK1m7Jnj0j_ff0b4b07@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [F3D4ERdLGyhYUoZRFCqq3ma7_2e2189a3@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [F3D4ERdLGyhYUoZRFCqq3ma7_2e2189a3@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [F3D4ERdLGyhYUoZRFCqq3ma7_2e2189a3@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GsU0Sd4GNpp7QxdN8U2FRTLN_0ec25949@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GsU0Sd4GNpp7QxdN8U2FRTLN_0ec25949@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GsU0Sd4GNpp7QxdN8U2FRTLN_0ec25949@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ETEwAYJozzIHbFTSRHR0voDK_23734d3d@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ETEwAYJozzIHbFTSRHR0voDK_23734d3d@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ETEwAYJozzIHbFTSRHR0voDK_23734d3d@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [A7sf8VvdB4Px4CmQJCrnGdPJ_c34da28a@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [A7sf8VvdB4Px4CmQJCrnGdPJ_c34da28a@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [A7sf8VvdB4Px4CmQJCrnGdPJ_c34da28a@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DWhgeUdx7ielZ4yRKS6XINWC_205aa805@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DWhgeUdx7ielZ4yRKS6XINWC_205aa805@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DWhgeUdx7ielZ4yRKS6XINWC_205aa805@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HublKd2YmFTGDqope1rOvfRP_bda98679@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HublKd2YmFTGDqope1rOvfRP_bda98679@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HublKd2YmFTGDqope1rOvfRP_bda98679@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DO7P6cWlTHJz8Evxz3e0V9a7_7891f5ea@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DO7P6cWlTHJz8Evxz3e0V9a7_7891f5ea@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DO7P6cWlTHJz8Evxz3e0V9a7_7891f5ea@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Gvkn8epggCiqrIdt70hNRnpP_d2d64321@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Gvkn8epggCiqrIdt70hNRnpP_d2d64321@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Gvkn8epggCiqrIdt70hNRnpP_d2d64321@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ByBlAZUySarwL2FbEUWNKIP6_a7346f8e@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ByBlAZUySarwL2FbEUWNKIP6_a7346f8e@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ByBlAZUySarwL2FbEUWNKIP6_a7346f8e@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [EQopaVviR3aGseRxMU122l2g_71f61efe@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [EQopaVviR3aGseRxMU122l2g_71f61efe@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [EQopaVviR3aGseRxMU122l2g_71f61efe@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FenVQeL5Cj3sVe0GhRCFKfgi_83084707@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FenVQeL5Cj3sVe0GhRCFKfgi_83084707@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FenVQeL5Cj3sVe0GhRCFKfgi_83084707@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BH3gyUpksFkSYjh2sLaCVgxS_fb676283@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BH3gyUpksFkSYjh2sLaCVgxS_fb676283@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BH3gyUpksFkSYjh2sLaCVgxS_fb676283@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ByAwwbvjTlkMddbKm5X_XJyA_5c8638d5@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ByAwwbvjTlkMddbKm5X_XJyA_5c8638d5@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ByAwwbvjTlkMddbKm5X_XJyA_5c8638d5@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [G2WzUX4cY7ZhdOxz7flzNdci_efeb828b@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [G2WzUX4cY7ZhdOxz7flzNdci_efeb828b@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [G2WzUX4cY7ZhdOxz7flzNdci_efeb828b@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Dz1rYUzhtq3x3b9dNuB1Mszu_71ec7fe3@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Dz1rYUzhtq3x3b9dNuB1Mszu_71ec7fe3@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Dz1rYUzhtq3x3b9dNuB1Mszu_71ec7fe3@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [COAUeTWAWvkla3FHWPxJ3ppB_db9e2c19@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [COAUeTWAWvkla3FHWPxJ3ppB_db9e2c19@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [COAUeTWAWvkla3FHWPxJ3ppB_db9e2c19@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BNpOOcXVRFHlMJVS8uKeixTC_9367a482@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BNpOOcXVRFHlMJVS8uKeixTC_9367a482@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BNpOOcXVRFHlMJVS8uKeixTC_9367a482@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GLYv-TvM4P0Bh79g53CNbkA7_e6d63246@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GLYv-TvM4P0Bh79g53CNbkA7_e6d63246@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GLYv-TvM4P0Bh79g53CNbkA7_e6d63246@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ArXbgUYosUyjV0Ki7fZddf00_b54dcb08@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ArXbgUYosUyjV0Ki7fZddf00_b54dcb08@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ArXbgUYosUyjV0Ki7fZddf00_b54dcb08@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FeHdWV5XSnMc-defnwtJpND7_7d55875d@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FeHdWV5XSnMc-defnwtJpND7_7d55875d@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FeHdWV5XSnMc-defnwtJpND7_7d55875d@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Dz5rKUcxEOvOGGGzx_EpRVg-_5cf88f5b@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Dz5rKUcxEOvOGGGzx_EpRVg-_5cf88f5b@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Dz5rKUcxEOvOGGGzx_EpRVg-_5cf88f5b@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HxG82fa8PonL8qMpwqeF-I-B_f5c34e1c@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HxG82fa8PonL8qMpwqeF-I-B_f5c34e1c@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HxG82fa8PonL8qMpwqeF-I-B_f5c34e1c@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GM1x8ewtxxvyvGx-i-qMqMpQ_dbd676c6@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GM1x8ewtxxvyvGx-i-qMqMpQ_dbd676c6@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GM1x8ewtxxvyvGx-i-qMqMpQ_dbd676c6@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [A81Psfxzm09RrVeVqcCHUYrC_77d7658c@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [A81Psfxzm09RrVeVqcCHUYrC_77d7658c@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [A81Psfxzm09RrVeVqcCHUYrC_77d7658c@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FAOb-QwG8U4jYZ0efk3EZZAt_841fd173@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FAOb-QwG8U4jYZ0efk3EZZAt_841fd173@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FAOb-QwG8U4jYZ0efk3EZZAt_841fd173@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DT5joWQSGaLsYII1FV3hRqs4_696db4a2@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DT5joWQSGaLsYII1FV3hRqs4_696db4a2@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [DT5joWQSGaLsYII1FV3hRqs4_696db4a2@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [E0WaCegcSKRN0lmRF6Tv9Flt_de1489cf@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [E0WaCegcSKRN0lmRF6Tv9Flt_de1489cf@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [E0WaCegcSKRN0lmRF6Tv9Flt_de1489cf@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FZZhqamVedBrxjdLG8AfHu1h_50ba1883@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FZZhqamVedBrxjdLG8AfHu1h_50ba1883@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FZZhqamVedBrxjdLG8AfHu1h_50ba1883@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Aa_uAWGaMmyHruFEeSQGCVgm_414909a5@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Aa_uAWGaMmyHruFEeSQGCVgm_414909a5@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [Aa_uAWGaMmyHruFEeSQGCVgm_414909a5@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [H118SUmijSHLcqm2JZuk0yBH_de87c9ff@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [H118SUmijSHLcqm2JZuk0yBH_de87c9ff@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [H118SUmijSHLcqm2JZuk0yBH_de87c9ff@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FIj64d7h5z9o_CO9rPE26oTA_5cd91c0f@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FIj64d7h5z9o_CO9rPE26oTA_5cd91c0f@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [FIj64d7h5z9o_CO9rPE26oTA_5cd91c0f@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BwvqiWUHHwf2OZpbZvJPrG6S_2c250962@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BwvqiWUHHwf2OZpbZvJPrG6S_2c250962@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [BwvqiWUHHwf2OZpbZvJPrG6S_2c250962@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GYAngW4vDzaTS1tMT2n4maK__ee42646d@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GYAngW4vDzaTS1tMT2n4maK__ee42646d@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [GYAngW4vDzaTS1tMT2n4maK__ee42646d@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HttHWWdB5JUUj4-GU2M_Lrc__9d2a7ee4@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HttHWWdB5JUUj4-GU2M_Lrc__9d2a7ee4@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [HttHWWdB5JUUj4-GU2M_Lrc__9d2a7ee4@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [H7shUYQjl2934HeaUcdFJpq7_7c657094@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [H7shUYQjl2934HeaUcdFJpq7_7c657094@android]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [H7shUYQjl2934HeaUcdFJpq7_7c657094@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ELa5AcGDTKt-ER_ydPCvsGzw_ae1af345@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:24] 📋   [WARN]     压缩失败 [ELa5AcGDTKt-ER_ydPCvsGzw_ae1af345@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [ELa5AcGDTKt-ER_ydPCvsGzw_ae1af345@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [A1-8kXuppUAapUh-BBiGcJ-h_81cc1d5d@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [A1-8kXuppUAapUh-BBiGcJ-h_81cc1d5d@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [A1-8kXuppUAapUh-BBiGcJ-h_81cc1d5d@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [BaWNKfcv14Q9NJahrj7VNG9n_17d40101@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [BaWNKfcv14Q9NJahrj7VNG9n_17d40101@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [BaWNKfcv14Q9NJahrj7VNG9n_17d40101@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [A6VRCZCNM_a2xm7pC5cxkXW1_3cb37693@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [A6VRCZCNM_a2xm7pC5cxkXW1_3cb37693@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [A6VRCZCNM_a2xm7pC5cxkXW1_3cb37693@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [EOeLWTE8qaYzRlUVGS_WH8Uw_88800dbb@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [EOeLWTE8qaYzRlUVGS_WH8Uw_88800dbb@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [EOeLWTE8qaYzRlUVGS_WH8Uw_88800dbb@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [Dh_eoQsfXZgl8dxrL9vT0x5F_73fa025c@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [Dh_eoQsfXZgl8dxrL9vT0x5F_73fa025c@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [Dh_eoQsfXZgl8dxrL9vT0x5F_73fa025c@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [E4rFqUSnD-LEmIKoNFDtcIrD_a120b407@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [E4rFqUSnD-LEmIKoNFDtcIrD_a120b407@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [E4rFqUSnD-LEmIKoNFDtcIrD_a120b407@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [DOUzKX7PKwVHt_nuS_9rLVIW_3be9ddf4@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [DOUzKX7PKwVHt_nuS_9rLVIW_3be9ddf4@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [DOUzKX7PKwVHt_nuS_9rLVIW_3be9ddf4@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GQ42Se3bCbqJaxsVtgwVCrpT_e610d3b5@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GQ42Se3bCbqJaxsVtgwVCrpT_e610d3b5@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GQ42Se3bCbqJaxsVtgwVCrpT_e610d3b5@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HWRnuTTHXFALNt5Sx47tqjIC_ec200e92@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HWRnuTTHXFALNt5Sx47tqjIC_ec200e92@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HWRnuTTHXFALNt5Sx47tqjIC_ec200e92@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HzvJAfS9GvCHyt8C5G3WH40L_0d72d0b1@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HzvJAfS9GvCHyt8C5G3WH40L_0d72d0b1@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HzvJAfS9GvCHyt8C5G3WH40L_0d72d0b1@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [BnqT6dJwW5xIpHHi0CGterw1_6891c441@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [BnqT6dJwW5xIpHHi0CGterw1_6891c441@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [BnqT6dJwW5xIpHHi0CGterw1_6891c441@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [DbXFsfCi4SCHfKCBIp71hWdK_ff989c3c@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [DbXFsfCi4SCHfKCBIp71hWdK_ff989c3c@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [DbXFsfCi4SCHfKCBIp71hWdK_ff989c3c@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [EjK-gQ-66JbJdwy6Zk-M6Mm2_8bdaa265@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [EjK-gQ-66JbJdwy6Zk-M6Mm2_8bdaa265@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [EjK-gQ-66JbJdwy6Zk-M6Mm2_8bdaa265@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [ABGA2VCjCpjmloYj5x2KAFXH_ff0b4b07@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [ABGA2VCjCpjmloYj5x2KAFXH_ff0b4b07@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [ABGA2VCjCpjmloYj5x2KAFXH_ff0b4b07@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [Cu3P-d9HrkqyYox9PlDIh1ue_2e2189a3@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [Cu3P-d9HrkqyYox9PlDIh1ue_2e2189a3@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [Cu3P-d9HrkqyYox9PlDIh1ue_2e2189a3@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [CwZkKVGiYqc7hNdwgSbY5KNk_0ec25949@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [CwZkKVGiYqc7hNdwgSbY5KNk_0ec25949@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [CwZkKVGiYqc7hNdwgSbY5KNk_0ec25949@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HBa-gbjMk5e54v5CzXVPLjFe_23734d3d@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HBa-gbjMk5e54v5CzXVPLjFe_23734d3d@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HBa-gbjMk5e54v5CzXVPLjFe_23734d3d@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HdpbUZ9fyovezguxKjNqEU_E_c34da28a@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HdpbUZ9fyovezguxKjNqEU_E_c34da28a@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HdpbUZ9fyovezguxKjNqEU_E_c34da28a@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [ARhdEWQ2Y6RY1rQ05sCwn7lY_205aa805@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [ARhdEWQ2Y6RY1rQ05sCwn7lY_205aa805@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [ARhdEWQ2Y6RY1rQ05sCwn7lY_205aa805@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [AwAkiTHxVbbSMG_Fg3GumHHW_bda98679@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [AwAkiTHxVbbSMG_Fg3GumHHW_bda98679@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [AwAkiTHxVbbSMG_Fg3GumHHW_bda98679@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HwqDaRuklzFKlbJ6ibiM_d_V_7891f5ea@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HwqDaRuklzFKlbJ6ibiM_d_V_7891f5ea@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HwqDaRuklzFKlbJ6ibiM_d_V_7891f5ea@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [ANZlOf3y4ko5XQmsuw5rEsrP_a7346f8e@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [ANZlOf3y4ko5XQmsuw5rEsrP_a7346f8e@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [ANZlOf3y4ko5XQmsuw5rEsrP_a7346f8e@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GaNUsaeFzXelJra2XE1nmaN8_71f61efe@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GaNUsaeFzXelJra2XE1nmaN8_71f61efe@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GaNUsaeFzXelJra2XE1nmaN8_71f61efe@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [BM360VrmaIXNO4GJlhpFpxu3_83084707@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [BM360VrmaIXNO4GJlhpFpxu3_83084707@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [BM360VrmaIXNO4GJlhpFpxu3_83084707@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [C-_gKTIOtDac1oZqczwhniLn_fb676283@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [C-_gKTIOtDac1oZqczwhniLn_fb676283@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [C-_gKTIOtDac1oZqczwhniLn_fb676283@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GSHd-QgZTiuVg_Ugb_sxaKOX_5c8638d5@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GSHd-QgZTiuVg_Ugb_sxaKOX_5c8638d5@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GSHd-QgZTiuVg_Ugb_sxaKOX_5c8638d5@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [E_fO8cuc7_n7DfWEKRfk7Yt1_efeb828b@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [E_fO8cuc7_n7DfWEKRfk7Yt1_efeb828b@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [E_fO8cuc7_n7DfWEKRfk7Yt1_efeb828b@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GOs26SSRF0LGstyGAYakAaQt_71ec7fe3@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GOs26SSRF0LGstyGAYakAaQt_71ec7fe3@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [GOs26SSRF0LGstyGAYakAaQt_71ec7fe3@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HqmU0QvcMTHWCgZZxeFD9xkL_db9e2c19@ios]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HqmU0QvcMTHWCgZZxeFD9xkL_db9e2c19@android]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [WARN]     压缩失败 [HqmU0QvcMTHWCgZZxeFD9xkL_db9e2c19@windows]: Skipped due to cooking limit
+[2026-03-23 17:25:25] 📋   [INFO]   批量压缩完成: 总计 360, 成功 81, 缓存命中 71 (19.7%), 错误 279
+[2026-03-23 17:25:25] 📋   [INFO]   完成 (2.78s)
+[2026-03-23 17:25:25] 📋   [INFO] [10/13] 生成产物...
+[2026-03-23 17:25:25] 📋   [INFO]   清空版本目录: /workspace/.project/../dist/1.0.0
+[2026-03-23 17:25:25] 📋   [INFO]   生成: manifest-20780f27.json (client)
+[2026-03-23 17:25:25] 📋   [INFO]   生成: manifest-35787655.json (server)
+[2026-03-23 17:25:25] 📋   [INFO]   生成: engine-ef9e23e2.json
+[2026-03-23 17:25:25] 📋   [INFO]   生成: version.json
+[2026-03-23 17:25:25] 📋   [INFO]   生成: project.json
+[2026-03-23 17:25:25] 📋   [INFO]   生成: dist/project.json
+[2026-03-23 17:25:25] 📋   [INFO]   生成 tag: latest.json (默认)
+[2026-03-23 17:25:25] 📋   [INFO]   生成 tag: 1.x.x.json (默认)
+[2026-03-23 17:25:25] 📋   [INFO]   完成 (0.55s)
+[2026-03-23 17:25:25] 📋   [INFO] [11/13] 复制资产...
+[2026-03-23 17:25:25] 📋   [INFO]   复制资源到: /workspace/.project/../dist/assets
+[2026-03-23 17:25:25] 📋   [INFO]   已复制: 11 个文件
+[2026-03-23 17:25:25] 📋   [INFO]   完成 (0.72s)
+[2026-03-23 17:25:25] 📋   [INFO] [12/13] 清理旧版本...
+[2026-03-23 17:25:25] 📋   [INFO]   清理完成: 0 个旧版本, 6 个孤立资源
+[2026-03-23 17:25:25] 📋   [INFO]   完成 (0.50s)
+[2026-03-23 17:25:25] 📋   [INFO] [13/13] 输出统计...
+[2026-03-23 17:25:25] 📋   
+[2026-03-23 17:25:25] 📋   === 构建统计 ===
+[2026-03-23 17:25:25] 📋   项目根目录: /workspace
+[2026-03-23 17:25:25] 📋   目标平台: all
+[2026-03-23 17:25:25] 📋   资产目录: ../assets, ../scripts
+[2026-03-23 17:25:25] 📋   
+[2026-03-23 17:25:25] 📋   资源统计:
+[2026-03-23 17:25:25] 📋     扫描文件: 466
+[2026-03-23 17:25:25] 📋     发现资源: 1456
+[2026-03-23 17:25:25] 📋     忽略文件: 0
+[2026-03-23 17:25:25] 📋     生成 meta: 0
+[2026-03-23 17:25:25] 📋     Client 资源: 1456
+[2026-03-23 17:25:25] 📋     Server 资源: 1
+[2026-03-23 17:25:25] 📋     复制资源: 11
+[2026-03-23 17:25:25] 📋     纹理压缩: 27
+[2026-03-23 17:25:25] 📋   
+[2026-03-23 17:25:25] 📋   Meta 缓存:
+[2026-03-23 17:25:25] 📋   
+[2026-03-23 17:25:25] 📋   === Meta 缓存统计 ===
+[2026-03-23 17:25:25] 📋   本地缓存: 232 条目
+[2026-03-23 17:25:25] 📋   命中次数: 0
+[2026-03-23 17:25:25] 📋   未命中次数: 232
+[2026-03-23 17:25:25] 📋   命中率: 0.0%
+[2026-03-23 17:25:25] 📋   加载次数: 232
+[2026-03-23 17:25:25] 📋   刷新次数: 0
+[2026-03-23 17:25:25] 📋   
+[2026-03-23 17:25:25] 📋   远端来源: 3 个
+[2026-03-23 17:25:25] 📋     - engine: 4 个文件
+[2026-03-23 17:25:25] 📋     - engine-res: 1224 个文件
+[2026-03-23 17:25:25] 📋     - official-res: 25358 个文件
+[2026-03-23 17:25:25] 📋   
+[2026-03-23 17:25:25] 📋   构建完成!
+[2026-03-23 17:25:25] 📋     版本: 1.0.0
+[2026-03-23 17:25:25] 📋     输出: /workspace/.project/../dist/1.0.0
+[2026-03-23 17:25:25] 📋     Client: manifest-20780f27.json
+[2026-03-23 17:25:25] 📋     Server: manifest-35787655.json
+[2026-03-23 17:25:25] 📋   [INFO]   完成 (0.00s)
+[2026-03-23 17:25:25] 📋   [INFO] 总耗时: 10.56s
+[2026-03-23 17:25:25] 📋   [INFO] 构建完成!
+[2026-03-23 17:25:25] 📋 设置目录权限...
+[2026-03-23 17:25:25] 📋 设置 dist 目录权限: /workspace/dist
+[2026-03-23 17:25:27] ✅ dist 目录权限已设置 (root:root, 755/644)
+[2026-03-23 17:25:27] 📋 设置目录权限: /workspace/logs
+[2026-03-23 17:25:27] 📋 设置目录权限: /workspace/.project
+[2026-03-23 17:25:27] 📋 设置目录权限: /workspace/.build
+[2026-03-23 17:25:28] ✅ 非 dist 目录权限已设置 (1000:1000)
+[2026-03-23 17:25:28] 📋 ⏱️  耗时: 15.75s
+[2026-03-23 17:25:28] ✅ ==================================================
+[2026-03-23 17:25:28] ✅ 构建完成！总耗时: 16.54s
+[2026-03-23 17:25:28] ✅ ==================================================

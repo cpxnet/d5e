@@ -1,0 +1,192 @@
+[2026-03-25 23:07:34] 📋 ==================================================
+[2026-03-25 23:07:34] 📋 构建开始
+[2026-03-25 23:07:34] 📋 ==================================================
+[2026-03-25 23:07:34] 📋 日志文件: /workspace/logs/build/build_20260325_230734.log
+[2026-03-25 23:07:34] 📋 入口文件: /workspace/scripts/main.lua
+[2026-03-25 23:07:34] 📋 脚本目录: /workspace/scripts
+[2026-03-25 23:07:34] 📋 工作目录: /workspace
+[2026-03-25 23:07:34] 📋 MCP 环境: production
+[2026-03-25 23:07:34] 📋 纹理压缩限制: 每次最多 10 张
+[2026-03-25 23:07:34] 📋 步骤 1: 验证入口 Lua 文件存在
+[2026-03-25 23:07:34] ✅ 入口文件存在
+[2026-03-25 23:07:34] 📋 ⏱️  耗时: 0.01s
+[2026-03-25 23:07:34] 📋 步骤 2: 验证 Lua 文件包含 Start() 函数
+[2026-03-25 23:07:34] ✅ Start() 函数验证通过
+[2026-03-25 23:07:34] 📋 ⏱️  耗时: 0.01s
+[2026-03-25 23:07:34] 📋 步骤 3: 验证 scripts 目录存在
+[2026-03-25 23:07:34] ✅ scripts 目录存在
+[2026-03-25 23:07:34] ⚠️ 发现 2 个超大 Lua 文件（>2000 行），建议进行模块化拆分重构：
+[2026-03-25 23:07:34] ⚠️   scripts/BattleManager.lua	2586 行
+[2026-03-25 23:07:34] ⚠️   scripts/screens/CharBuilderScreen.lua	2231 行
+[2026-03-25 23:07:34] 📋 ⏱️  耗时: 0.18s
+[2026-03-25 23:07:34] 📋 步骤 4: 启动 Lua LSP watch 模式
+[2026-03-25 23:07:34] 📋 LSP watch 已运行 (PID: 1897)
+[2026-03-25 23:07:34] ✅ Lua LSP 检查通过: 0 个错误
+[2026-03-25 23:07:34] 📋 ⏱️  耗时: 0.04s
+[2026-03-25 23:07:34] 📋 步骤 5: 检查并初始化 .project 目录
+[2026-03-25 23:07:34] ✅ .project 目录已正确初始化
+[2026-03-25 23:07:34] 📋 ⏱️  耗时: 0.01s
+[2026-03-25 23:07:34] 📋 步骤 5.6: 检查/更新 multiplayer 配置
+[2026-03-25 23:07:34] ✅ 使用本地已有的 multiplayer 配置
+[2026-03-25 23:07:34] 📋 ⏱️  耗时: 0.01s
+[2026-03-25 23:07:34] 📋 步骤 6: 更新 project.json 的 entry
+[2026-03-25 23:07:34] 📋 更新 project.json: /workspace/.project/project.json
+[2026-03-25 23:07:34] 📋   设置 entry: main.lua
+[2026-03-25 23:07:34] ✅ project.json 更新完成
+[2026-03-25 23:07:34] 📋 步骤 6.1: 检查 project_id 一致性
+[2026-03-25 23:07:34] ✅ project_id 一致性检查通过: p_g9n1
+[2026-03-25 23:07:34] 📋 ⏱️  耗时: 0.03s
+[2026-03-25 23:07:34] 📋 步骤 7: 调用 project_builder.py 进行构建
+[2026-03-25 23:07:34] 📋 已设置 AssetsCooking 可执行权限: /home/Maker/.sce/build/AssetsCooking
+[2026-03-25 23:07:34] 📋 执行脚本: /home/Maker/.sce/build/project_builder.py
+[2026-03-25 23:07:34] 📋 参数: --project /workspace --platform all --cooking /home/Maker/.sce/build/AssetsCooking --cooking-limit 10 --no-7z
+[2026-03-25 23:07:34] 📋 Python: python3
+[2026-03-25 23:07:39] 📋 project_builder.py stdout:
+[2026-03-25 23:07:39] 📋   [INFO] 开始构建项目: /workspace [平台: all]
+[2026-03-25 23:07:39] 📋   [INFO] [1/15] 初始化构建目录...
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.02s)
+[2026-03-25 23:07:39] 📋   [INFO] [2/15] 加载配置...
+[2026-03-25 23:07:39] 📋   [INFO]   解析平台配置: all
+[2026-03-25 23:07:39] 📋   [INFO]   项目: p_g9n1 v1.0.0
+[2026-03-25 23:07:39] 📋   [INFO]   入口: main.lua
+[2026-03-25 23:07:39] 📋   [INFO]   输出: /workspace/.project/../dist/1.0.0
+[2026-03-25 23:07:39] 📋   [INFO]   构建号: 101
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.01s)
+[2026-03-25 23:07:39] 📋   [INFO] [3/15] 加载远程资源...
+[2026-03-25 23:07:39] 📋   [INFO]   加载远端来源: engine (tag: stable)
+[2026-03-25 23:07:39] 📋   [INFO]     导入 4 个远端资源: engine
+[2026-03-25 23:07:39] 📋   [INFO]   加载远端来源: engine-res (tag: stable)
+[2026-03-25 23:07:39] 📋   [INFO]     导入 1226 个远端资源: engine-res
+[2026-03-25 23:07:39] 📋   [INFO]   加载远端来源: official-res (tag: stable)
+[2026-03-25 23:07:39] 📋   [INFO]     导入 25358 个远端资源: official-res
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (1.16s)
+[2026-03-25 23:07:39] 📋   [INFO] [4/15] 扫描本地资源...
+[2026-03-25 23:07:39] 📋   [INFO]   扫描目录: ../assets (prefix: ../assets)
+[2026-03-25 23:07:39] 📋   [INFO]   扫描目录: ../scripts (prefix: ../scripts)
+[2026-03-25 23:07:39] 📋   [INFO]   发现资源: 168 个
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.85s)
+[2026-03-25 23:07:39] 📋   [INFO] [5/15] 处理配置文件运行时变体...
+[2026-03-25 23:07:39] 📋   [INFO]   处理配置文件运行时变体: settings.json
+[2026-03-25 23:07:39] 📋   [INFO]     UUID: 496N6DYxR5OLUx3Zf0O5oA, hash: 82e0a33f
+[2026-03-25 23:07:39] 📋   [INFO]     自动添加 #config 到 preload_groups
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.01s)
+[2026-03-25 23:07:39] 📋   [INFO] [6/15] 解析别名...
+[2026-03-25 23:07:39] 📋   [INFO]   解析别名: 0 个
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.00s)
+[2026-03-25 23:07:39] 📋   [INFO] [7/15] 分配分组...
+[2026-03-25 23:07:39] 📋   [INFO]   添加远端资源: 1226 个
+[2026-03-25 23:07:39] 📋   [INFO]   分组完成，总资源: 1395 个
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.01s)
+[2026-03-25 23:07:39] 📋   [INFO] [8/15] 展开引用...
+[2026-03-25 23:07:39] 📋   [INFO]   递归收集 uuid:// 和 alias:// 引用...（全量模式（兼容旧二进制））
+[2026-03-25 23:07:39] 📋   [INFO]   #blocking 组: 990 个阻塞类型资源
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.08s)
+[2026-03-25 23:07:39] 📋   [INFO] [9/15] 扫描变体...
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.00s)
+[2026-03-25 23:07:39] 📋   [INFO] [10/15] 资产烘焙...
+[2026-03-25 23:07:39] 📋   [INFO]   使用 AssetsCooking: /home/Maker/.sce/build/AssetsCooking
+[2026-03-25 23:07:39] 📋   [INFO]   发现 55 个纹理文件
+[2026-03-25 23:07:39] 📋   [INFO]   生成 tasks.json: 55 个任务
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [Gvkn8epggCiqrIdt70hNRnpP_d2d64321@ios]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [Gvkn8epggCiqrIdt70hNRnpP_d2d64321@android]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [Gvkn8epggCiqrIdt70hNRnpP_d2d64321@windows]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [ByBlAZUySarwL2FbEUWNKIP6_a7346f8e@ios]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [ByBlAZUySarwL2FbEUWNKIP6_a7346f8e@android]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [ByBlAZUySarwL2FbEUWNKIP6_a7346f8e@windows]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [EQopaVviR3aGseRxMU122l2g_71f61efe@ios]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [EQopaVviR3aGseRxMU122l2g_71f61efe@android]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [EQopaVviR3aGseRxMU122l2g_71f61efe@windows]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [FenVQeL5Cj3sVe0GhRCFKfgi_83084707@ios]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [FenVQeL5Cj3sVe0GhRCFKfgi_83084707@android]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [FenVQeL5Cj3sVe0GhRCFKfgi_83084707@windows]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [BH3gyUpksFkSYjh2sLaCVgxS_fb676283@ios]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [BH3gyUpksFkSYjh2sLaCVgxS_fb676283@android]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [BH3gyUpksFkSYjh2sLaCVgxS_fb676283@windows]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [ByAwwbvjTlkMddbKm5X_XJyA_5c8638d5@ios]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [ByAwwbvjTlkMddbKm5X_XJyA_5c8638d5@android]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [ByAwwbvjTlkMddbKm5X_XJyA_5c8638d5@windows]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [G2WzUX4cY7ZhdOxz7flzNdci_efeb828b@ios]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [G2WzUX4cY7ZhdOxz7flzNdci_efeb828b@android]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [G2WzUX4cY7ZhdOxz7flzNdci_efeb828b@windows]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [Dz1rYUzhtq3x3b9dNuB1Mszu_71ec7fe3@ios]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [Dz1rYUzhtq3x3b9dNuB1Mszu_71ec7fe3@android]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [Dz1rYUzhtq3x3b9dNuB1Mszu_71ec7fe3@windows]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [COAUeTWAWvkla3FHWPxJ3ppB_db9e2c19@ios]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [COAUeTWAWvkla3FHWPxJ3ppB_db9e2c19@android]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [COAUeTWAWvkla3FHWPxJ3ppB_db9e2c19@windows]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [CyyX2aGGkd1bzr5x0S_e8ZAb_cbd76832@ios]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [CyyX2aGGkd1bzr5x0S_e8ZAb_cbd76832@android]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [WARN]     压缩失败 [CyyX2aGGkd1bzr5x0S_e8ZAb_cbd76832@windows]: Skipped due to cooking limit
+[2026-03-25 23:07:39] 📋   [INFO]   批量压缩完成: 总计 165, 成功 135, 缓存命中 125 (75.8%), 错误 30
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (1.34s)
+[2026-03-25 23:07:39] 📋   [INFO] [11/15] 国际化处理...
+[2026-03-25 23:07:39] 📋   [WARN]   跳过（前置条件不满足） (0.00s)
+[2026-03-25 23:07:39] 📋   [INFO] [12/15] 生成产物...
+[2026-03-25 23:07:39] 📋   [INFO]   清空版本目录: /workspace/.project/../dist/1.0.0
+[2026-03-25 23:07:39] 📋   [INFO]   生成: manifest-95fe62fd.json (client)
+[2026-03-25 23:07:39] 📋   [INFO]   生成: manifest-3219d21e.json (server)
+[2026-03-25 23:07:39] 📋   [INFO]   生成: engine-ef9e23e2.json
+[2026-03-25 23:07:39] 📋   [INFO]   生成: version.json
+[2026-03-25 23:07:39] 📋   [INFO]   生成: project.json
+[2026-03-25 23:07:39] 📋   [INFO]   生成: dist/project.json
+[2026-03-25 23:07:39] 📋   [INFO]   生成 tag: latest.json (默认)
+[2026-03-25 23:07:39] 📋   [INFO]   生成 tag: 1.x.x.json (默认)
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.15s)
+[2026-03-25 23:07:39] 📋   [INFO] [13/15] 复制资产...
+[2026-03-25 23:07:39] 📋   [INFO]   复制资源到: /workspace/.project/../dist/assets
+[2026-03-25 23:07:39] 📋   [INFO]   已复制: 12 个文件
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.22s)
+[2026-03-25 23:07:39] 📋   [INFO] [14/15] 清理旧版本...
+[2026-03-25 23:07:39] 📋   [INFO]   清理完成: 0 个旧版本, 7 个孤立资源
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.16s)
+[2026-03-25 23:07:39] 📋   [INFO] [15/15] 输出统计...
+[2026-03-25 23:07:39] 📋   
+[2026-03-25 23:07:39] 📋   === 构建统计 ===
+[2026-03-25 23:07:39] 📋   项目根目录: /workspace
+[2026-03-25 23:07:39] 📋   目标平台: all
+[2026-03-25 23:07:39] 📋   资产目录: ../assets, ../scripts
+[2026-03-25 23:07:39] 📋   
+[2026-03-25 23:07:39] 📋   资源统计:
+[2026-03-25 23:07:39] 📋     扫描文件: 404
+[2026-03-25 23:07:39] 📋     发现资源: 1394
+[2026-03-25 23:07:39] 📋     忽略文件: 0
+[2026-03-25 23:07:39] 📋     生成 meta: 0
+[2026-03-25 23:07:39] 📋     Client 资源: 1394
+[2026-03-25 23:07:39] 📋     Server 资源: 1
+[2026-03-25 23:07:39] 📋     复制资源: 12
+[2026-03-25 23:07:39] 📋     纹理压缩: 45
+[2026-03-25 23:07:39] 📋   
+[2026-03-25 23:07:39] 📋   Meta 缓存:
+[2026-03-25 23:07:39] 📋   
+[2026-03-25 23:07:39] 📋   === Meta 缓存统计 ===
+[2026-03-25 23:07:39] 📋   本地缓存: 168 条目
+[2026-03-25 23:07:39] 📋   命中次数: 0
+[2026-03-25 23:07:39] 📋   未命中次数: 168
+[2026-03-25 23:07:39] 📋   命中率: 0.0%
+[2026-03-25 23:07:39] 📋   加载次数: 168
+[2026-03-25 23:07:39] 📋   刷新次数: 0
+[2026-03-25 23:07:39] 📋   
+[2026-03-25 23:07:39] 📋   远端来源: 3 个
+[2026-03-25 23:07:39] 📋     - engine: 4 个文件
+[2026-03-25 23:07:39] 📋     - engine-res: 1226 个文件
+[2026-03-25 23:07:39] 📋     - official-res: 25358 个文件
+[2026-03-25 23:07:39] 📋   
+[2026-03-25 23:07:39] 📋   构建完成!
+[2026-03-25 23:07:39] 📋     版本: 1.0.0
+[2026-03-25 23:07:39] 📋     输出: /workspace/.project/../dist/1.0.0
+[2026-03-25 23:07:39] 📋     Client: manifest-95fe62fd.json
+[2026-03-25 23:07:39] 📋     Server: manifest-3219d21e.json
+[2026-03-25 23:07:39] 📋   [INFO]   完成 (0.00s)
+[2026-03-25 23:07:39] 📋   [INFO] 总耗时: 4.00s
+[2026-03-25 23:07:39] 📋   [INFO] 构建完成!
+[2026-03-25 23:07:39] 📋 设置目录权限...
+[2026-03-25 23:07:39] 📋 设置 dist 目录权限: /workspace/dist
+[2026-03-25 23:07:40] ✅ dist 目录权限已设置 (root:root, 755/644)
+[2026-03-25 23:07:40] 📋 设置目录权限: /workspace/logs
+[2026-03-25 23:07:40] 📋 设置目录权限: /workspace/.project
+[2026-03-25 23:07:40] 📋 设置目录权限: /workspace/.build
+[2026-03-25 23:07:41] ✅ 非 dist 目录权限已设置 (1000:1000)
+[2026-03-25 23:07:41] 📋 ⏱️  耗时: 6.21s
+[2026-03-25 23:07:41] ✅ ==================================================
+[2026-03-25 23:07:41] ✅ 构建完成！总耗时: 6.51s
+[2026-03-25 23:07:41] ✅ ==================================================
