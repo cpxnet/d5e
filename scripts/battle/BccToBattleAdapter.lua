@@ -7,6 +7,7 @@
 local DnD = require("DnDRules")
 local spells = require("battle.data.spells")
 local weapons = require("battle.data.weapons")
+local Classes = require("charbuilder.data.classes")
 
 local Adapter = {}
 
@@ -30,6 +31,14 @@ local DAMAGE_TYPE_CN = {
     force     = "力场",
     psychic   = "心灵",
 }
+
+--- 判断新格式法术是否是 AOE 类型
+---@param spellData table
+---@return boolean
+local function IsAoESpell(spellData)
+    local tt = spellData.targetType
+    return tt == "aoe" or tt == "cone" or tt == "line" or tt == "emanation"
+end
 
 --- 从新格式法术 ID 构建旧格式法术对象
 ---@param spellId string
@@ -55,7 +64,13 @@ local function BuildOldSpellObject(spellId, template)
         local eff = spellData.effects[1]
 
         if eff.type == "spellAttack" then
-            obj.type = "ranged_attack"
+            -- 有 beamCount → multi_attack（多射线，各自攻击检定）
+            if spellData.beamCount and spellData.beamCount > 1 then
+                obj.type = "multi_attack"
+                obj.beams = spellData.beamCount
+            else
+                obj.type = "ranged_attack"
+            end
             obj.attackMod = template.spellAttackMod or 0
             if eff.damage then
                 obj.damageDice = eff.damage.sides or 0
@@ -65,7 +80,12 @@ local function BuildOldSpellObject(spellId, template)
             end
 
         elseif eff.type == "savingThrow" then
-            obj.type = "aoe_save"
+            -- 区分 AOE 豁免 vs 单目标豁免
+            if IsAoESpell(spellData) then
+                obj.type = "aoe_save"
+            else
+                obj.type = "save"  -- 单目标豁免 (sacred_flame, toll_the_dead 等)
+            end
             obj.saveDC = template.spellSaveDC or 10
             obj.saveType = (eff.ability or "DEX"):lower()
             if eff.onFail and eff.onFail.damage then
@@ -74,6 +94,18 @@ local function BuildOldSpellObject(spellId, template)
                 obj.damageCount = d.count or 1
                 obj.damageMod = d.bonus or 0
                 obj.damageType = DAMAGE_TYPE_CN[d.type] or d.type
+            end
+            -- toll_the_dead 条件伤害 (目标已受伤 → 更大骰子)
+            if eff.onFail and eff.onFail.conditionalDamage then
+                local cd = eff.onFail.conditionalDamage
+                obj.conditionalDamage = {
+                    condition = cd.condition,
+                    damage = cd.damage,  -- {count, sides, bonus, type}
+                }
+            end
+            -- 豁免成功减半
+            if eff.onSuccess and eff.onSuccess.halfDamage then
+                obj.halfOnSave = true
             end
 
         elseif eff.type == "autoHit" then
@@ -84,32 +116,65 @@ local function BuildOldSpellObject(spellId, template)
                 obj.damageMod = eff.damage.bonus or 1
                 obj.damageType = DAMAGE_TYPE_CN[eff.damage.type] or "力场"
             end
-            if eff.missiles then
+            -- missileCount → missiles（新格式用 missileCount，旧格式用 missiles）
+            if eff.missileCount then
+                obj.missiles = eff.missileCount
+            elseif eff.missiles then
                 obj.missiles = eff.missiles
-                obj.upcastMissiles = eff.upcastMissiles
             end
 
         elseif eff.type == "heal" then
             obj.type = "heal"
-            if eff.heal then
-                obj.healDice = eff.heal.sides or 4
-                obj.healCount = eff.heal.count or 1
-                obj.healMod = eff.heal.bonus or 0
+            -- spells.lua 用 eff.dice，兼容 eff.heal
+            local healData = eff.dice or eff.heal
+            if healData then
+                obj.healDice = healData.sides or 4
+                obj.healCount = healData.count or 1
+                obj.healMod = healData.bonus or 0
+            end
+            -- 使用施法属性调整值加到治疗
+            if eff.useAbilityMod then
+                obj.healAbilityMod = eff.useAbilityMod:lower()
             end
 
         elseif eff.type == "applyCondition" then
             obj.type = "debuff"
-            obj.applyStatus = eff.condition
+            obj.applyStatus = eff.conditionId or eff.condition
             obj.statusDuration = eff.duration
 
         elseif eff.type == "removeCondition" then
             obj.type = "buff"
-        end
 
-        -- AOE
-        if spellData.targetType == "area" then
-            obj.type = "aoe_save"
-            obj.aoeRadius = math.floor((spellData.aoeRadius or 20) / 5) -- 尺 → 格
+        elseif eff.type == "utility" then
+            obj.type = "utility"
+            if eff.utilityType == "teleport" then
+                -- 传送法术: distance(尺) → teleportRange(格)
+                obj.teleportRange = math.floor((eff.distance or 30) / 5)
+            end
+        end
+    end
+
+    -- AOE 属性传递 (尺 → 格)
+    if IsAoESpell(spellData) then
+        obj.type = "aoe_save"
+        obj.aoeShape = spellData.aoeShape or "sphere"
+        obj.casterCentered = spellData.casterCentered or false
+
+        -- 各形状参数转换 (尺 → 格)
+        if spellData.aoeRadius then
+            obj.aoeRadius = math.floor(spellData.aoeRadius / 5)
+        end
+        if spellData.coneLength then
+            obj.coneLength = math.floor(spellData.coneLength / 5)
+        end
+        if spellData.lineLength then
+            obj.lineLength = math.floor(spellData.lineLength / 5)
+        end
+        if spellData.lineWidth then
+            obj.lineWidth = math.floor(spellData.lineWidth / 5)
+        end
+        if spellData.aoeSideLength then
+            obj.aoeSideLength = math.floor(spellData.aoeSideLength / 5)
         end
     end
 
@@ -119,14 +184,34 @@ local function BuildOldSpellObject(spellId, template)
     end
 
     -- Bonus action spell
-    if spellData.castTime == "bonus_action" then
+    if spellData.castTime == "bonusAction" or spellData.castTime == "bonus_action" then
         obj.isBonusAction = true
     end
 
-    -- Upcast info
+    -- 多目标支持
+    if spellData.maxTargets then
+        obj.maxTargets = spellData.maxTargets
+    end
+    if spellData.allowDuplicateTargets then
+        obj.allowDuplicateTargets = true
+    end
+
+    -- Upcast info（完整透传所有升环字段）
     if spellData.upcast then
         if spellData.upcast.extraDicePerLevel then
             obj.upcastDice = spellData.upcast.extraDicePerLevel
+        end
+        if spellData.upcast.extraMissilesPerLevel then
+            obj.upcastMissiles = spellData.upcast.extraMissilesPerLevel
+        end
+        if spellData.upcast.extraBeamsPerLevel then
+            obj.upcastBeams = spellData.upcast.extraBeamsPerLevel
+        end
+        if spellData.upcast.extraTargetsPerLevel then
+            obj.upcastTargets = spellData.upcast.extraTargetsPerLevel
+        end
+        if spellData.upcast.extraHealPerLevel then
+            obj.upcastHeal = spellData.upcast.extraHealPerLevel
         end
     end
 
@@ -141,6 +226,7 @@ local function BuildOldWeaponObject(template)
     local dd = template.damageDice or { count = 1, sides = 4, bonus = 0, type = "bludgeoning" }
 
     local obj = {
+        id = template.weaponId or "unarmed",
         name = weaponData and weaponData.name or template.weaponId or "徒手",
         attackMod = template.attackBonus or 0,
         damageDice = dd.sides or 4,
@@ -149,6 +235,7 @@ local function BuildOldWeaponObject(template)
         damageType = DAMAGE_TYPE_CN[dd.type] or dd.type or "钝击",
         range = 1,
         properties = "",
+        mastery = weaponData and weaponData.mastery or nil,
     }
 
     if weaponData then
@@ -243,6 +330,9 @@ function Adapter.toOldFormat(template)
         -- BCC 来源标记
         _fromBcc = true,
         _bccId = template._bccId,
+
+        -- 被动标签 (extra_attack, weapon_mastery, sneak_attack 等)
+        passiveTags = template.passiveTags or {},
     }
 
     -- 豁免熟练转换: {[4]=true, [5]=true} → {int=true, wis=true}
@@ -261,8 +351,28 @@ function Adapter.toOldFormat(template)
         char.spellSlots = {}
     end
 
-    -- 武器
-    char.weapons = { BuildOldWeaponObject(template) }
+    -- 武器（支持多把装备武器）
+    char.weapons = {}
+    if template.equippedWeapons and #template.equippedWeapons > 0 then
+        for _, ew in ipairs(template.equippedWeapons) do
+            local ewTemplate = {
+                weaponId = ew.weaponId,
+                attackBonus = ew.attackBonus,
+                damageDice = ew.damage,
+            }
+            local wObj = BuildOldWeaponObject(ewTemplate)
+            -- 补充双持相关属性
+            wObj.light = ew.light or false
+            wObj.finesse = ew.finesse or false
+            char.weapons[#char.weapons + 1] = wObj
+        end
+    end
+    if #char.weapons == 0 then
+        char.weapons = { BuildOldWeaponObject(template) }
+    end
+
+    -- 武器精通列表
+    char.weaponMasteries = template.weaponMasteries or {}
 
     -- 戏法
     char.cantrips = {}
@@ -282,17 +392,100 @@ function Adapter.toOldFormat(template)
         end
     end
 
-    -- 特性
+    -- 特性: 从 classes.lua 查找完整定义，构建旧格式 features
+    -- 先建立 classResources 索引 { [resourceId] = { usesMax, rechargeOn, ... } }
+    local resIndex = {}
+    for _, cr in ipairs(template.classResources or {}) do
+        resIndex[cr.resourceId] = cr
+    end
+
     char.features = {}
     for _, feat in ipairs(template.features or {}) do
-        char.features[#char.features + 1] = {
-            name = feat.name,
-            type = "passive",
-            effect = "",
-        }
+        local classData = feat.classId and Classes.get(feat.classId) or nil
+        local featDef = classData and classData.features and classData.features[feat.id] or nil
+
+        -- 如果是子类特性，从子类中查找
+        if not featDef and feat.subclassId and classData then
+            local sub = Classes.getSubclass(feat.classId, feat.subclassId)
+            if sub then
+                for _, sf in ipairs(sub.features or {}) do
+                    if sf.id == feat.id then featDef = sf; break end
+                end
+            end
+        end
+
+        if featDef then
+            local entry = Adapter._buildOldFeature(feat, featDef, resIndex, template, char)
+            char.features[#char.features + 1] = entry
+        else
+            -- 未知特性，作为 passive
+            char.features[#char.features + 1] = {
+                name = feat.name,
+                type = "passive",
+                effect = "",
+            }
+        end
     end
 
     return char
+end
+
+--- 从 classes.lua 的特性定义构建旧格式 feature 条目
+---@param feat table   template.features 条目 {id, name, classId, level, subclassId?}
+---@param featDef table classes.lua 中的特性定义
+---@param resIndex table classResources 索引 { [resourceId] = {usesMax, ...} }
+---@param template table 完整 toBattleTemplate() 输出
+---@param char table     正在构建的旧格式角色表
+---@return table 旧格式 feature
+function Adapter._buildOldFeature(feat, featDef, resIndex, template, char)
+    local entry = {
+        name = featDef.name or feat.name,
+        type = "passive",
+        effect = featDef.description or "",
+    }
+
+    -- 解析 effects 确定 type 和 actionType
+    local effects = featDef.effects or {}
+    for _, eff in ipairs(effects) do
+        if eff.type == "grant_extra_action" then
+            entry.type = "action_surge"
+            entry.actionType = "free"  -- Action Surge 不消耗任何动作
+        elseif eff.type == "heal_self" then
+            entry.type = "second_wind"
+            entry.healDice = eff.dice and eff.dice.sides or 10
+            entry.healCount = eff.dice and eff.dice.count or 1
+            -- healMod = 战士等级
+            local fighterLevel = 0
+            for _, cl in ipairs(template.classLevels or {}) do
+                if cl.classId == "fighter" then fighterLevel = cl.level; break end
+            end
+            entry.healMod = fighterLevel
+        elseif eff.type == "action_cost" then
+            entry.actionType = eff.cost == "bonus_action" and "bonus" or eff.cost
+        elseif eff.type == "channel_divinity_option" then
+            entry.type = "channel_divinity"
+        elseif eff.type == "reaction" then
+            entry.type = eff.tag or "reaction"
+            entry.actionType = "reaction"
+        end
+    end
+
+    -- 从 classResources 中获取使用次数
+    if featDef.resource then
+        local cr = resIndex[featDef.resource.resourceId]
+        if cr then
+            entry.uses = cr.usesMax or 1
+            entry.maxUses = cr.usesMax or 1
+            entry.resourceId = cr.resourceId
+        end
+    end
+
+    -- channel_divinity 特殊: 特性本身是容器，效果取决于子类
+    if feat.id == "channel_divinity" then
+        entry.type = "channel_divinity"
+    end
+
+    return entry
 end
 
 return Adapter

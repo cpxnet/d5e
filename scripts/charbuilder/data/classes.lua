@@ -56,7 +56,7 @@ classes["fighter"] = {
     spellcasting = nil,
 
     -- Multiclassing
-    multiclassRequirement = "STR >= 13 or DEX >= 13",
+    multiclassRequirement = "STR >= 13",
     multiclassProficiencies = { "light", "medium", "shields", "simple", "martial" },
 
     subclassLevel = 3,
@@ -70,6 +70,12 @@ classes["fighter"] = {
                 {
                     level = 3, id = "combat_superiority", name = "战斗优势",
                     description = "获得 4 个优势骰(d8)，学会 3 种战技。优势骰在短休或长休后全部恢复。",
+                    resource = {
+                        resourceId = "superiority_dice",
+                        usesMaxByLevel = { [3] = 4, [4] = 4, [5] = 4 },
+                        diceSides = 8,
+                        rechargeOn = "short_rest",
+                    },
                 },
                 {
                     level = 3, id = "student_of_war", name = "战争学徒",
@@ -86,10 +92,16 @@ classes["fighter"] = {
                 {
                     level = 3, id = "improved_critical", name = "精准暴击",
                     description = "武器攻击掷出 19 或 20 时即为暴击。",
+                    effects = {
+                        { type = "passive", tag = "improved_critical", critRange = 19 },
+                    },
                 },
                 {
                     level = 3, id = "remarkable_athlete", name = "卓越运动员",
                     description = "未精通的力量/敏捷/体质检定加上一半熟练加值(向上取整)。",
+                    effects = {
+                        { type = "passive", tag = "remarkable_athlete" },
+                    },
                 },
             },
         },
@@ -139,7 +151,7 @@ classes["fighter"] = {
     },
 
     levelTable = {
-        [1] = { profBonus = 2, features = { "fighting_style", "second_wind" } },
+        [1] = { profBonus = 2, features = { "fighting_style", "second_wind", "weapon_mastery" } },
         [2] = { profBonus = 2, features = { "action_surge" } },
         [3] = { profBonus = 2, features = { "subclass" } },
         [4] = { profBonus = 2, features = { "asi" } },
@@ -151,23 +163,55 @@ classes["fighter"] = {
             name = "战斗风格",
             description = "选择一种战斗风格：防御(+1 AC)、决斗(单手武器+2伤害)、巨武器战斗(重武器伤害骰1/2重掷)、双武器战斗(副手攻击加属性调整值)。",
             choices = {
-                { id = "defense",       name = "防御",     nameEN = "Defense",             description = "穿戴护甲时，AC+1。" },
-                { id = "dueling",       name = "决斗",     nameEN = "Dueling",             description = "单手持握近战武器且无其他武器时，伤害掷骰+2。" },
-                { id = "great_weapon",  name = "巨武器战斗", nameEN = "Great Weapon Fighting", description = "双手持握近战武器的伤害掷骰为1或2时，可重掷一次。" },
-                { id = "two_weapon",    name = "双武器战斗", nameEN = "Two-Weapon Fighting",   description = "进行双武器攻击时，副手武器的伤害加上属性调整值。" },
+                { id = "defense",       name = "防御",     nameEN = "Defense",             description = "穿戴护甲时，AC+1。",
+                    effects = { { type = "ac_bonus", value = 1, condition = "wearing_armor" } } },
+                { id = "dueling",       name = "决斗",     nameEN = "Dueling",             description = "单手持握近战武器且无其他武器时，伤害掷骰+2。",
+                    effects = { { type = "damage_bonus", value = 2, condition = "one_handed_melee_only" } } },
+                { id = "great_weapon",  name = "巨武器战斗", nameEN = "Great Weapon Fighting", description = "双手持握近战武器的伤害掷骰为1或2时，可重掷一次。",
+                    effects = { { type = "passive", tag = "great_weapon_fighting" } } },
+                { id = "two_weapon",    name = "双武器战斗", nameEN = "Two-Weapon Fighting",   description = "进行双武器攻击时，副手武器的伤害加上属性调整值。",
+                    effects = { { type = "passive", tag = "two_weapon_fighting" } } },
             },
         },
         second_wind = {
             name = "再振旗鼓",
             description = "附赠动作恢复 1d10+战士等级 的生命值。每次短休或长休后恢复使用次数。",
+            resource = {
+                resourceId = "second_wind",
+                usesMax = "proficiency_bonus", -- PHB 2024: uses = proficiency bonus
+                rechargeOn = "short_rest",
+            },
+            effects = {
+                { type = "heal_self", dice = { count = 1, sides = 10 }, bonusPerClassLevel = 1 },
+                { type = "action_cost", cost = "bonus_action" },
+            },
         },
         action_surge = {
             name = "动作如潮",
             description = "在你的回合中额外获得一个动作。每次短休或长休后恢复使用次数。",
+            resource = {
+                resourceId = "action_surge",
+                usesMaxByLevel = { [2] = 1, [3] = 1, [4] = 1, [5] = 1 },
+                rechargeOn = "short_rest",
+            },
+            effects = {
+                { type = "grant_extra_action" },
+            },
+        },
+        weapon_mastery = {
+            name = "武器精通",
+            description = "选择三种你已熟练的武器，获得其精通属性。每次长休后可更换一种。",
+            masteryCountByLevel = { [1] = 3, [4] = 4 },
+            effects = {
+                { type = "passive", tag = "weapon_mastery" },
+            },
         },
         extra_attack = {
             name = "额外攻击",
             description = "进行攻击动作时可以攻击两次。",
+            effects = {
+                { type = "passive", tag = "extra_attack", attacksPerAction = 2 },
+            },
         },
         asi = {
             name = "属性值提升",
@@ -251,6 +295,11 @@ classes["wizard"] = {
                 {
                     level = 3, id = "arcane_ward", name = "奥术结界",
                     description = "施放防护系法术时创造魔法结界，生命值等于法师等级×2+智力调整值。",
+                    resource = {
+                        resourceId = "arcane_ward",
+                        hpFormula = "wizard_level * 2 + int_mod",
+                        rechargeOn = "long_rest",
+                    },
                 },
             },
         },
@@ -267,6 +316,11 @@ classes["wizard"] = {
                 {
                     level = 3, id = "portent", name = "预兆",
                     description = "长休后掷两个 d20 并记录结果。可以用记录的结果替代你或任何可见生物的攻击检定、豁免检定或属性检定。",
+                    resource = {
+                        resourceId = "portent",
+                        usesMaxByLevel = { [3] = 2, [4] = 2, [5] = 2 },
+                        rechargeOn = "long_rest",
+                    },
                 },
             },
         },
@@ -321,6 +375,14 @@ classes["wizard"] = {
         arcane_recovery = {
             name = "奥术恢复",
             description = "短休期间恢复法术位，恢复的法术位等级总和不超过法师等级的一半(向上取整)，且不能包含 6 环及以上法术位。每次长休后恢复使用次数。",
+            resource = {
+                resourceId = "arcane_recovery",
+                usesMaxByLevel = { [1] = 1, [2] = 1, [3] = 1, [4] = 1, [5] = 1 },
+                rechargeOn = "long_rest",
+            },
+            effects = {
+                { type = "recover_spell_slots", maxTotalLevel = "half_class_level_ceil", maxSlotLevel = 5 },
+            },
         },
         asi = {
             name = "属性值提升",
@@ -408,6 +470,9 @@ classes["cleric"] = {
                 {
                     level = 3, id = "disciple_of_life", name = "生命信徒",
                     description = "治疗法术恢复额外的 2+法术环位等级 点生命值。",
+                    effects = {
+                        { type = "passive", tag = "disciple_of_life", healBonusBase = 2, healBonusPerSlotLevel = 1 },
+                    },
                 },
             },
         },
@@ -424,10 +489,21 @@ classes["cleric"] = {
                 {
                     level = 3, id = "warding_flare", name = "守护闪光",
                     description = "当你被攻击时，使用反应动作对攻击者施加劣势。每次长休后可使用次数等于感知调整值(最少 1 次)。",
+                    resource = {
+                        resourceId = "warding_flare",
+                        usesMax = "wis_mod_min1",
+                        rechargeOn = "long_rest",
+                    },
+                    effects = {
+                        { type = "reaction", tag = "impose_disadvantage_on_attacker" },
+                    },
                 },
                 {
                     level = 3, id = "radiance_of_the_dawn", name = "黎明的光辉",
                     description = "使用引导神力驱散 30 尺内的魔法黑暗，并对敌方生物造成 2d10+牧师等级 的光耀伤害(体质豁免减半)。",
+                    effects = {
+                        { type = "channel_divinity_option", damage = { count = 2, sides = 10, bonusPerClassLevel = 1, type = "radiant" }, saveAbility = "CON", aoeRange = 30 },
+                    },
                 },
             },
         },
@@ -488,10 +564,18 @@ classes["cleric"] = {
         channel_divinity = {
             name = "引导神力",
             description = "获得引导神力：驱散不死生物。每次短休或长休后恢复 1 次使用次数（2级起可使用 2 次）。",
+            resource = {
+                resourceId = "channel_divinity",
+                usesMaxByLevel = { [1] = 1, [2] = 2, [3] = 2, [4] = 2, [5] = 2 },
+                rechargeOn = "short_rest",
+            },
         },
         destroy_undead = {
             name = "焚灭不死生物",
             description = "驱散不死生物时，CR 1/2 及以下的不死生物直接被消灭。",
+            effects = {
+                { type = "passive", tag = "destroy_undead", crThreshold = 0.5 },
+            },
         },
         asi = {
             name = "属性值提升",
@@ -592,6 +676,10 @@ classes["rogue"] = {
                 {
                     level = 3, id = "assassinate", name = "暗杀",
                     description = "对未行动的目标攻击具有优势。对措手不及的目标命中自动暴击。",
+                    effects = {
+                        { type = "passive", tag = "assassinate_advantage" },
+                        { type = "passive", tag = "assassinate_auto_crit" },
+                    },
                 },
                 {
                     level = 3, id = "assassin_proficiencies", name = "额外熟练",
@@ -651,27 +739,44 @@ classes["rogue"] = {
                 [3] = "2d6",
                 [5] = "3d6",
             },
+            effects = {
+                { type = "passive", tag = "sneak_attack", extraDamageByLevel = { [1] = {1,6}, [3] = {2,6}, [5] = {3,6} } },
+            },
         },
         thieves_cant = {
             name = "盗贼暗语",
             description = "你了解盗贼暗语，一种由暗号、隐语和行话组成的秘密语言，可以在普通对话中传递隐秘信息。",
+            effects = {
+                { type = "passive", tag = "thieves_cant" },
+            },
         },
         expertise = {
             name = "专精",
             description = "选择两项你已熟练的技能或盗贼工具，你的熟练加值在这些技能/工具上翻倍。",
             choices = { count = 2, type = "proficient_skills_or_thieves_tools" },
+            -- 机械效果由 BCC.setExpertise() 驱动
         },
         cunning_action = {
             name = "灵巧动作",
             description = "你可以使用附赠动作进行冲刺(Dash)、撤离(Disengage)或隐匿(Hide)动作。",
+            effects = {
+                { type = "passive", tag = "cunning_action", bonusActionOptions = { "dash", "disengage", "hide" } },
+            },
         },
         steady_aim = {
             name = "稳固瞄准",
             description = "当你本回合未移动时，可以使用附赠动作获得当前攻击的优势，但本回合速度变为 0。",
+            effects = {
+                { type = "passive", tag = "steady_aim" },
+                { type = "action_cost", cost = "bonus_action" },
+            },
         },
         uncanny_dodge = {
             name = "不可思议的闪避",
             description = "当你能看到的攻击者命中你时，你可以使用反应动作将该次攻击的伤害减半。",
+            effects = {
+                { type = "reaction", tag = "uncanny_dodge", halve_damage = true },
+            },
         },
         asi = {
             name = "属性值提升",
