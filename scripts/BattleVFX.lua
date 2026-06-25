@@ -72,11 +72,29 @@ function VFX.Update(dt)
     end
 
     -- 驱动当前动画
-    local done = VFX.currentAnim.update(dt)
+    local ok, done = pcall(VFX.currentAnim.update, dt)
+    if not ok then
+        print("[VFX] ERROR in animation update: " .. tostring(done))
+        -- 必须调用 onComplete，否则 AnimQueue 的 animDone 永远不会为 true，导致游戏卡死
+        local cb = VFX.currentAnim.onComplete
+        VFX.currentAnim = nil
+        if cb then
+            local cbOk, cbErr = pcall(cb)
+            if not cbOk then
+                print("[VFX] ERROR in onComplete callback (after error): " .. tostring(cbErr))
+            end
+        end
+        return
+    end
     if done then
         local cb = VFX.currentAnim.onComplete
         VFX.currentAnim = nil
-        if cb then cb() end
+        if cb then
+            local cbOk, cbErr = pcall(cb)
+            if not cbOk then
+                print("[VFX] ERROR in onComplete callback: " .. tostring(cbErr))
+            end
+        end
     end
 end
 
@@ -108,6 +126,21 @@ function VFX.CleanTempNodes()
 end
 
 -- ============================================================================
+-- 辅助: 转向目标
+-- ============================================================================
+
+---让角色节点面向目标世界坐标 (仅水平旋转)
+---@param node Node
+---@param targetWorldPos Vector3
+local function FaceTarget(node, targetWorldPos)
+    local dir = targetWorldPos - node.position
+    dir.y = 0
+    if dir:Length() < 0.01 then return end
+    local yaw = math.deg(math.atan(dir.x, dir.z))
+    node.rotation = Quaternion(yaw, Vector3.UP)
+end
+
+-- ============================================================================
 -- 动画: 逐格跳跃移动
 -- ============================================================================
 
@@ -116,16 +149,36 @@ end
 ---@param path table 路径 {{gx, gz}, ...} 不含起点，含终点
 ---@param onComplete fun()|nil
 function VFX.AnimateMove(character, path, onComplete)
-    if not character.node or #path == 0 then
+    -- 防御性 node 获取：优先用 .node（metatable 代理）
+    -- 回退到 _fallbackNode（Presentation 设置）或 position().node
+    local charNode = character.node
+    if not charNode and character._fallbackNode then
+        charNode = character._fallbackNode
+        print(string.format("[VFX] 使用 _fallbackNode: %s", tostring(character.name or "?")))
+    end
+    if not charNode and character.position then
+        local pos = character:position()
+        if pos then charNode = pos.node end
+        if charNode then
+            print(string.format("[VFX] 使用 posComp.node: %s", tostring(character.name or "?")))
+        end
+    end
+
+    if not charNode or #path == 0 then
+        print(string.format("[VFX] AnimateMove SKIPPED: node=%s pathLen=%d char=%s",
+            tostring(charNode), path and #path or -1, tostring(character.name or "?")))
         if onComplete then onComplete() end
         return
     end
+
+    -- charNode 已确保非 nil，在闭包中使用
+    local node = charNode
 
     local stepIndex = 0
     local elapsed = 0
     local stepDuration = 0.15   -- 每格跳跃时间
     local jumpHeight = 0.4      -- 跳跃高度
-    local startPos = character.node.position
+    local startPos = node.position
     local targetPos = startPos
 
     local function nextStep()
@@ -134,7 +187,7 @@ function VFX.AnimateMove(character, path, onComplete)
             return true -- 全部完成
         end
         elapsed = 0
-        startPos = character.node.position
+        startPos = node.position
         local wp = Grid.GridToWorld(path[stepIndex].gx, path[stepIndex].gz)
         targetPos = Vector3(wp.x, 0, wp.z)
         return false
@@ -142,6 +195,8 @@ function VFX.AnimateMove(character, path, onComplete)
 
     -- 启动第一步
     nextStep()
+    -- 先面向第一步目标
+    FaceTarget(node, targetPos)
 
     VFX.Enqueue({
         update = function(dt)
@@ -157,12 +212,14 @@ function VFX.AnimateMove(character, path, onComplete)
             -- 抛物线跳跃
             local yBase = Lerp(startPos.y, targetPos.y, t)
             local arc = jumpHeight * 4 * t * (1 - t)  -- 抛物线: 0→peak→0
-            character.node.position = Vector3(x, yBase + arc, z)
+            node.position = Vector3(x, yBase + arc, z)
 
             if t >= 1.0 then
-                character.node.position = Vector3(targetPos.x, 0, targetPos.z)
+                node.position = Vector3(targetPos.x, 0, targetPos.z)
                 local done = nextStep()
                 if done then return true end
+                -- 面向下一步目标
+                FaceTarget(node, targetPos)
             end
             return false
         end,
@@ -186,6 +243,8 @@ function VFX.AnimateMelee(attacker, target, onComplete)
 
     local origPos = attacker.node.position
     local targetWorldPos = target.node.position
+    -- 先面向目标
+    FaceTarget(attacker.node, targetWorldPos)
     -- 冲到目标前方 0.3 米处
     local dir = targetWorldPos - origPos
     local dist = dir:Length()
@@ -243,6 +302,8 @@ function VFX.AnimateProjectile(attacker, target, colorR, colorG, colorB, onCompl
         return
     end
 
+    -- 先面向目标
+    FaceTarget(attacker.node, target.node.position)
     -- 创建投射物球
     local projNode = VFX.scene:CreateChild("Projectile")
     local startPos = attacker.node.position + Vector3(0, 0.8, 0)
@@ -297,6 +358,9 @@ function VFX.AnimateMagicMissile(attacker, target, missileCount, onComplete)
         if onComplete then onComplete() end
         return
     end
+
+    -- 先面向目标
+    FaceTarget(attacker.node, target.node.position)
 
     missileCount = missileCount or 3
     local launched = 0
@@ -390,10 +454,16 @@ end
 ---受击视觉反馈: 震颤 + 闪白
 ---@param character table
 ---@param onComplete fun()|nil
-function VFX.AnimateDamage(character, onComplete)
+---@param attacker table|nil 攻击者 (可选, 用于受击转向)
+function VFX.AnimateDamage(character, onComplete, attacker)
     if not character.node then
         if onComplete then onComplete() end
         return
+    end
+
+    -- 受击时转向攻击者
+    if attacker and attacker.node then
+        FaceTarget(character.node, attacker.node.position)
     end
 
     local origPos = character.node.position
@@ -456,10 +526,20 @@ end
 ---多目标同步受击动画 (AoE 用, 所有角色同时闪白+震颤)
 ---@param characters table[] 角色列表
 ---@param onAllComplete fun()|nil 全部完成后回调
-function VFX.AnimateDamageParallel(characters, onAllComplete)
+---@param attacker table|nil 攻击者 (可选, 用于受击转向)
+function VFX.AnimateDamageParallel(characters, onAllComplete, attacker)
     if #characters == 0 then
         if onAllComplete then onAllComplete() end
         return
+    end
+
+    -- 受击时全部转向攻击者
+    if attacker and attacker.node then
+        for _, character in ipairs(characters) do
+            if character.node then
+                FaceTarget(character.node, attacker.node.position)
+            end
+        end
     end
 
     -- 为每个角色准备独立动画状态
@@ -541,10 +621,10 @@ function VFX.AnimateDamageParallel(characters, onAllComplete)
 end
 
 -- ============================================================================
--- 动画: 死亡 (下沉 + 缩小 + 淡出)
+-- 动画: 死亡 (侧翻倒地, 玩家保留/怪物淡出)
 -- ============================================================================
 
----死亡动画: 下沉+缩小
+---死亡动画: 玩家侧翻后保留倒地模型; 怪物侧翻后淡出消失
 ---@param character table
 ---@param onComplete fun()|nil
 function VFX.AnimateDeath(character, onComplete)
@@ -553,33 +633,196 @@ function VFX.AnimateDeath(character, onComplete)
         return
     end
 
+    local isEnemy = (character.team == "enemy")
     local origPos = character.node.position
+    local origRot = character.node.rotation
     local origScale = character.node.scale
+    -- 记录倒地前的姿态，供复活动画还原
+    if not isEnemy then
+        character._standingRot = origRot
+        character._standingPos = origPos
+    end
     local elapsed = 0
-    local duration = 0.8
+    -- 阶段1: 侧翻倒地; 阶段2(仅怪物): 淡出消失
+    local fallDuration = 0.6
+    local fadeDuration = isEnemy and 0.8 or 0
+    local totalDuration = fallDuration + fadeDuration
 
     VFX.Enqueue({
         update = function(dt)
             elapsed = elapsed + dt
-            local t = math.min(1.0, elapsed / duration)
+            local t = math.min(1.0, elapsed / totalDuration)
 
-            -- 下沉
-            local sinkY = origPos.y - t * 1.5
-            character.node.position = Vector3(origPos.x, sinkY, origPos.z)
-
-            -- 缩小
-            local s = 1.0 - t * 0.6
-            character.node.scale = Vector3(origScale.x * s, origScale.y * s, origScale.z * s)
+            if elapsed <= fallDuration then
+                -- 阶段1: 侧翻倒地 (绕 X 轴旋转 90°)
+                local fallT = math.min(1.0, elapsed / fallDuration)
+                -- easeOutBounce 简化版: easeOutQuad
+                local eased = 1.0 - (1.0 - fallT) * (1.0 - fallT)
+                local angle = eased * 90.0
+                local fallRot = Quaternion(angle, Vector3.RIGHT)
+                character.node.rotation = origRot * fallRot
+                -- 稍微下沉以补偿旋转中心偏移
+                local sinkY = origPos.y - eased * 0.3
+                character.node.position = Vector3(origPos.x, sinkY, origPos.z)
+            elseif isEnemy then
+                -- 阶段2: 怪物淡出 (缩小 + 下沉)
+                local fadeT = math.min(1.0, (elapsed - fallDuration) / fadeDuration)
+                local s = 1.0 - fadeT * 0.8
+                character.node.scale = Vector3(origScale.x * s, origScale.y * s, origScale.z * s)
+                local sinkY = origPos.y - 0.3 - fadeT * 1.2
+                character.node.position = Vector3(origPos.x, sinkY, origPos.z)
+            end
 
             if t >= 1.0 then
-                -- 最终隐藏到地下
-                character.node.position = Vector3(origPos.x, -10, origPos.z)
-                character.node.scale = origScale
+                if isEnemy then
+                    -- 怪物: 隐藏到地下, 恢复缩放
+                    character.node.position = Vector3(origPos.x, -10, origPos.z)
+                    character.node.scale = origScale
+                end
+                -- 玩家: 保持侧翻倒地姿态, 不隐藏
                 return true
             end
             return false
         end,
         onComplete = onComplete,
+    })
+end
+
+---玩家角色从濒死复活: 从倒地姿态缓缓站起
+---@param character table
+---@param onComplete fun()|nil
+function VFX.AnimateRevive(character, onComplete)
+    if not character.node then
+        if onComplete then onComplete() end
+        return
+    end
+
+    -- 取回倒地前记录的站立姿态（由 AnimateDeath 保存）
+    local standingRot = character._standingRot
+    local standingPos = character._standingPos
+
+    if not standingRot then
+        -- 没有记录的姿态，跳过动画
+        if onComplete then onComplete() end
+        return
+    end
+
+    local startY = character.node.position.y
+    local elapsed = 0
+    local duration = 0.7  -- 站起比倒下稍慢，更有力量感
+
+    VFX.Enqueue({
+        update = function(dt)
+            elapsed = elapsed + dt
+            local t = math.min(1.0, elapsed / duration)
+            -- easeInOutQuad: 缓入缓出，像在用力撑起身体
+            local eased
+            if t < 0.5 then
+                eased = 2 * t * t
+            else
+                eased = 1 - (-2 * t + 2)^2 / 2
+            end
+            -- 从90°回到0° (倒地→站立)
+            local angle = (1.0 - eased) * 90.0
+            local riseRot = Quaternion(angle, Vector3.RIGHT)
+            character.node.rotation = standingRot * riseRot
+            -- Y坐标从倒地后下沉位置回到站立位置
+            local currentY = Lerp(startY, standingPos.y, eased)
+            character.node.position = Vector3(standingPos.x, currentY, standingPos.z)
+
+            if t >= 1.0 then
+                character.node.rotation = standingRot
+                character.node.position = standingPos
+                character._standingRot = nil
+                character._standingPos = nil
+                return true
+            end
+            return false
+        end,
+        onComplete = onComplete,
+    })
+end
+
+---多目标同步死亡动画 (AoE 用, 所有角色同时侧翻倒地/淡出)
+---@param characters table[] 角色列表
+---@param onAllComplete fun()|nil 全部完成后回调
+function VFX.AnimateDeathParallel(characters, onAllComplete)
+    if #characters == 0 then
+        if onAllComplete then onAllComplete() end
+        return
+    end
+
+    -- 为每个角色准备独立动画状态
+    local anims = {}
+    for _, character in ipairs(characters) do
+        if character.node then
+            local isEnemy = (character.team == "enemy")
+            table.insert(anims, {
+                character = character,
+                isEnemy = isEnemy,
+                origPos = character.node.position,
+                origRot = character.node.rotation,
+                origScale = character.node.scale,
+                fallDuration = 0.6,
+                fadeDuration = isEnemy and 0.8 or 0,
+            })
+        end
+    end
+
+    if #anims == 0 then
+        if onAllComplete then onAllComplete() end
+        return
+    end
+
+    -- 总时长取所有角色中最长的
+    local totalDuration = 0
+    for _, a in ipairs(anims) do
+        local d = a.fallDuration + a.fadeDuration
+        if d > totalDuration then totalDuration = d end
+    end
+
+    local elapsed = 0
+
+    VFX.Enqueue({
+        update = function(dt)
+            elapsed = elapsed + dt
+            local t = math.min(1.0, elapsed / totalDuration)
+
+            for _, a in ipairs(anims) do
+                local c = a.character
+                if c.node then
+                    if elapsed <= a.fallDuration then
+                        -- 阶段1: 侧翻倒地
+                        local fallT = math.min(1.0, elapsed / a.fallDuration)
+                        local eased = 1.0 - (1.0 - fallT) * (1.0 - fallT)
+                        local angle = eased * 90.0
+                        local fallRot = Quaternion(angle, Vector3.RIGHT)
+                        c.node.rotation = a.origRot * fallRot
+                        local sinkY = a.origPos.y - eased * 0.3
+                        c.node.position = Vector3(a.origPos.x, sinkY, a.origPos.z)
+                    elseif a.isEnemy then
+                        -- 阶段2: 怪物淡出
+                        local fadeT = math.min(1.0, (elapsed - a.fallDuration) / a.fadeDuration)
+                        local s = 1.0 - fadeT * 0.8
+                        c.node.scale = Vector3(a.origScale.x * s, a.origScale.y * s, a.origScale.z * s)
+                        local sinkY = a.origPos.y - 0.3 - fadeT * 1.2
+                        c.node.position = Vector3(a.origPos.x, sinkY, a.origPos.z)
+                    end
+                end
+            end
+
+            if t >= 1.0 then
+                for _, a in ipairs(anims) do
+                    if a.isEnemy and a.character.node then
+                        a.character.node.position = Vector3(a.origPos.x, -10, a.origPos.z)
+                        a.character.node.scale = a.origScale
+                    end
+                end
+                return true
+            end
+            return false
+        end,
+        onComplete = onAllComplete,
     })
 end
 
@@ -648,6 +891,9 @@ function VFX.AnimateCounterspell(counterer, caster, success, onComplete)
         if onComplete then onComplete() end
         return
     end
+
+    -- 反制者面向施法者
+    FaceTarget(counterer.node, caster.node.position)
 
     local startPos = counterer.node.position + Vector3(0, 1.0, 0)
     local endPos = caster.node.position + Vector3(0, 0.8, 0)

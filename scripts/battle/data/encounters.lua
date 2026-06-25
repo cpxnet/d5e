@@ -8,6 +8,15 @@
 --- 使用方式：
 ---   local encounters = require("battle.data.encounters")
 ---   local enc = encounters["hag_coven"]
+---
+--- 数据格式 v2（波次系统）：
+---   recommendedPlayers  — 推荐玩家人数 (1-4)
+---   enemyWaves          — 敌方波次列表
+---     [i].spawnPoint    — 出生点索引 (1-based, 对应 map.enemySpawns)
+---     [i].spawnRound    — 出生回合 (0=开局在场)
+---     [i].monsters      — 怪物组 { {id, count}, ... }
+---
+--- 向后兼容：旧格式 enemyParty 仍被 SpawnAdapter 支持
 ---============================================================
 
 local encounters = {}
@@ -20,16 +29,18 @@ encounters["hag_coven"] = {
     description = "三位冒险者深入沼泽,面对三位鬼婆组成的集会。暗黑仪式的光芒在祭坛上闪烁。",
     mapId = "swamp_altar",
 
-    playerParty = {
-        "elven_wizard",
-        "kael_warlock",
-        "sera_cleric",
-    },
+    recommendedPlayers = 3,
 
-    enemyParty = {
-        "mogra_green_hag",
-        "sallis_sea_hag",
-        "hesta_night_hag",
+    enemyWaves = {
+        {
+            spawnPoint = 1,
+            spawnRound = 0,
+            monsters = {
+                { id = "mogra_green_hag", count = 1 },
+                { id = "sallis_sea_hag",  count = 1 },
+                { id = "hesta_night_hag", count = 1 },
+            },
+        },
     },
 
     specialRules = {
@@ -49,12 +60,16 @@ encounters["test_melee"] = {
     description = "简单的一对一近战测试。",
     mapId = "training_ground",
 
-    playerParty = {
-        "kael_warlock",
-    },
+    recommendedPlayers = 1,
 
-    enemyParty = {
-        "sallis_sea_hag",
+    enemyWaves = {
+        {
+            spawnPoint = 1,
+            spawnRound = 0,
+            monsters = {
+                { id = "sallis_sea_hag", count = 1 },
+            },
+        },
     },
 
     specialRules = {
@@ -70,15 +85,27 @@ encounters["goblin_ambush"] = {
     description = "Aldric 和 Mira 穿越密林小径时，三只地精从灌木丛中跃出！地精头目发出刺耳的嚎叫指挥同伴围攻。",
     mapId = "forest_path",
 
-    playerParty = {
-        "aldric_fighter",
-        "mira_wizard",
-    },
+    recommendedPlayers = 2,
 
-    enemyParty = {
-        "goblin_1",
-        "goblin_2",
-        "goblin_3",
+    enemyWaves = {
+        -- 第一波：初始伏击
+        {
+            spawnPoint = 1,
+            spawnRound = 0,
+            monsters = {
+                { id = "goblin_1", count = 1 },
+                { id = "goblin_2", count = 1 },
+                { id = "goblin_3", count = 1 },
+            },
+        },
+        -- 第二波：增援（第一波全灭后从地图另一侧涌入）
+        {
+            spawnPoint = 4,
+            spawnRound = 1,  -- >0 表示延迟波次，由战斗逻辑触发
+            monsters = {
+                { id = "goblin_warrior", count = 2 },
+            },
+        },
     },
 
     specialRules = {

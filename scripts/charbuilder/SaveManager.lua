@@ -17,6 +17,18 @@ local BCC = require("charbuilder.BuildCharacterComp")
 
 local SaveManager = {}
 
+--- 深拷贝 table（递归复制所有嵌套 table，避免共享引用）
+---@param orig table
+---@return table
+local function deepCopy(orig)
+    if type(orig) ~= "table" then return orig end
+    local copy = {}
+    for k, v in pairs(orig) do
+        copy[deepCopy(k)] = deepCopy(v)
+    end
+    return copy
+end
+
 -- ============================================================================
 -- 云端 key
 -- ============================================================================
@@ -54,75 +66,7 @@ local presetMeta_ = {}
 local function buildPresets()
     presetData_ = {}
     presetMeta_ = {}
-
-    local presets = {}
-
-    -- Preset 1: Human Fighter
-    local fighter = BCC.New("[模板] Aldric")
-    fighter.id = "preset_fighter"
-    fighter:setStartingClass("fighter")
-    fighter:setSpecies("human", nil, "medium")
-    fighter:setBackground("soldier")
-    fighter:setPointBuyScores({ 15, 10, 14, 8, 12, 8 })
-    fighter:setClassSkills({ "athletics", "intimidation" })
-    fighter:setFightingStyle("defense")
-    fighter:initStartingEquipment()
-    fighter:recalculate()
-    presets[#presets + 1] = fighter
-
-    -- Preset 2: High Elf Wizard
-    local wizard = BCC.New("[模板] Mira")
-    wizard.id = "preset_wizard"
-    wizard:setStartingClass("wizard")
-    wizard:setSpecies("elf", "high_elf")
-    wizard:setBackground("sage")
-    wizard:setPointBuyScores({ 8, 14, 13, 15, 12, 8 })
-    wizard:setClassSkills({ "arcana", "investigation" })
-    wizard:initStartingEquipment()
-    wizard:recalculate()
-    presets[#presets + 1] = wizard
-
-    -- Preset 3: Dwarf Cleric
-    local cleric = BCC.New("[模板] Thorgrim")
-    cleric.id = "preset_cleric"
-    cleric:setStartingClass("cleric")
-    cleric:setSpecies("dwarf")
-    cleric:setBackground("acolyte")
-    cleric:setPointBuyScores({ 14, 8, 14, 10, 15, 8 })
-    cleric:setClassSkills({ "insight", "medicine" })
-    cleric:initStartingEquipment()
-    cleric:recalculate()
-    presets[#presets + 1] = cleric
-
-    -- Preset 4: Halfling Rogue
-    local rogue = BCC.New("[模板] Pip")
-    rogue.id = "preset_rogue"
-    rogue:setStartingClass("rogue")
-    rogue:setSpecies("halfling")
-    rogue:setBackground("criminal")
-    rogue:setPointBuyScores({ 8, 15, 12, 13, 10, 14 })
-    rogue:setClassSkills({ "acrobatics", "deception", "stealth", "sleight_of_hand" })
-    rogue:initStartingEquipment()
-    rogue:recalculate()
-    presets[#presets + 1] = rogue
-
-    for _, comp in ipairs(presets) do
-        local data = comp:serialize()
-        presetData_[data.id] = data
-
-        local summary = comp:getSummary()
-        presetMeta_[#presetMeta_ + 1] = {
-            id = summary.id,
-            name = summary.name,
-            class = summary.class,
-            species = summary.species,
-            level = summary.level,
-            _version = 2,
-            _preset = true,
-        }
-    end
-
-    print("[SaveManager] 已生成 " .. #presetMeta_ .. " 个模板角色")
+    -- 模板角色已移除，用户自行创建角色
 end
 
 -- ============================================================================
@@ -144,6 +88,14 @@ function SaveManager.Init(callback)
     end
 
     print("[SaveManager] 初始化: 从云端拉取角色数据...")
+
+    -- clientCloud 可用性检查
+    if type(clientCloud) == "nil" then
+        print("[SaveManager] clientCloud 不可用，角色存档功能不可用")
+        initialized_ = true
+        callback()
+        return
+    end
 
     -- Step 1: 拉取索引
     clientCloud:Get(CLOUD_META_KEY, {
@@ -299,6 +251,10 @@ function SaveManager.SaveCharacter(buildComp)
     print(string.format("[SaveManager] 缓存已更新: %s (%s)", summary.name, charId))
 
     -- 2. 异步回写云端
+    if type(clientCloud) == "nil" then
+        print("[SaveManager] clientCloud 不可用，跳过云端保存")
+        return
+    end
     clientCloud:BatchSet()
         :Set(cloudDataKey(charId), data)
         :Set(CLOUD_META_KEY, metaCache_)
@@ -332,6 +288,10 @@ function SaveManager.DeleteCharacter(charId)
     print(string.format("[SaveManager] 缓存已删除: %s", charId))
 
     -- 2. 异步回写云端
+    if type(clientCloud) == "nil" then
+        print("[SaveManager] clientCloud 不可用，跳过云端删除")
+        return
+    end
     clientCloud:BatchSet()
         :Delete(cloudDataKey(charId))
         :Set(CLOUD_META_KEY, metaCache_)
@@ -349,20 +309,26 @@ end
 ---@param charId string
 ---@return table|nil  新的 BCC instance, nil 表示失败
 function SaveManager.CopyCharacter(charId)
-    local comp = SaveManager.LoadCharacter(charId)
-    if not comp then
+    local srcComp = SaveManager.LoadCharacter(charId)
+    if not srcComp then
         print("[SaveManager] 复制失败: 无法加载 " .. charId)
         return nil
     end
 
-    -- 生成新 ID 和名字
-    comp.id = "char_" .. tostring(os.time()) .. "_" .. tostring(math.random(1000, 9999))
-    comp.name = comp.name:gsub("^%[模板%] ", "") .. " (副本)"
-    comp:recalculate()
+    -- 序列化后深拷贝，确保所有嵌套 table 完全独立
+    local data = deepCopy(srcComp:serialize())
+    data.id = "char_" .. tostring(os.time()) .. "_" .. tostring(math.random(1000, 9999))
+    data.name = data.name:gsub("^%[模板%] ", "") .. " (副本)"
+
+    local newComp = BCC.Deserialize(data)
+    if not newComp then
+        print("[SaveManager] 复制失败: 反序列化错误")
+        return nil
+    end
 
     -- 保存 (同步缓存 + 异步云端)
-    SaveManager.SaveCharacter(comp)
-    return comp
+    SaveManager.SaveCharacter(newComp)
+    return newComp
 end
 
 -- ============================================================================

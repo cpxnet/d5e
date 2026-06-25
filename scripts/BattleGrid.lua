@@ -6,6 +6,7 @@
 local Grid = {}
 
 local maps = require("battle.data.maps")
+local AoEShapes = require("battle.AoEShapes")
 
 -- ============================================================================
 -- 常量
@@ -56,6 +57,14 @@ Grid.COVER_BONUS = {
     pillar  = 2,  -- 半掩护 +2 AC
     altar   = 0,
     dirt    = 0,
+}
+
+-- 特殊物件默认阻挡路径 (true = 角色不能经过也不能停留)
+Grid.DEFAULT_BLOCKS_PATH = {
+    bush    = true,
+    boulder = true,
+    pillar  = true,
+    altar   = true,
 }
 
 -- 当前地图 ID
@@ -125,7 +134,8 @@ function Grid.Distance(x1, z1, x2, z2)
     return math.sqrt(dx * dx + dz * dz)
 end
 
----检查目标是否在指定范围内 (欧几里得距离)
+---检查目标是否在指定范围内 (欧几里得距离 + 半格容差)
+---D&D 网格规则: "N 格范围内" 包含对角线邻居 (√2≈1.414 ≤ 1+0.5)
 ---@param x1 number
 ---@param z1 number
 ---@param x2 number
@@ -133,7 +143,7 @@ end
 ---@param range number 范围(格数)
 ---@return boolean
 function Grid.InRange(x1, z1, x2, z2, range)
-    return Grid.Distance(x1, z1, x2, z2) <= range + 0.01
+    return Grid.Distance(x1, z1, x2, z2) <= range + 0.5
 end
 
 -- ============================================================================
@@ -144,7 +154,7 @@ end
 -- 地形主题 → 基础地形映射
 -- ============================================================================
 local THEME_BASE_TERRAIN = {
-    swamp   = Grid.TERRAIN.SHALLOW,
+    swamp   = Grid.TERRAIN.GRASS,
     forest  = Grid.TERRAIN.GRASS,
     dry     = Grid.TERRAIN.DRY,
     cave    = Grid.TERRAIN.DRY,
@@ -228,6 +238,8 @@ local function BuildDataDrivenLayout(mapData)
     end
 
     -- 3. 叠加 specialTiles（障碍物/特殊地块）
+    -- 同时构建 blocksPath 覆盖表
+    local blocksMap = {}  -- [x][z] = true/false
     if mapData.environment and mapData.environment.specialTiles then
         for _, tile in ipairs(mapData.environment.specialTiles) do
             local gx = tile.x + 1  -- 编辑器坐标 0-based → Grid 1-based
@@ -237,11 +249,16 @@ local function BuildDataDrivenLayout(mapData)
                 if mapped then
                     layout[gx][gz] = mapped
                 end
+                -- blocksPath: 优先读 tile 数据, 否则用默认值
+                if tile.blocksPath ~= nil then
+                    if not blocksMap[gx] then blocksMap[gx] = {} end
+                    blocksMap[gx][gz] = tile.blocksPath
+                end
             end
         end
     end
 
-    return layout
+    return layout, blocksMap
 end
 
 --- 根据 mapData 生成地形布局（完全数据驱动，唯一入口）
@@ -251,7 +268,8 @@ end
 local function BuildTerrainLayout(mapId, mapData)
     if mapData then
         print(string.format("[Grid] 数据驱动地形: mapId='%s'", mapId or "?"))
-        return BuildDataDrivenLayout(mapData)
+        local layout, blocksMap = BuildDataDrivenLayout(mapData)
+        return layout, blocksMap
     end
 
     -- 无地图数据：回退到全干燥地面
@@ -405,7 +423,8 @@ function Grid.Create(scene, mapId)
     if mapData and mapData.cols then Grid.COLS = mapData.cols end
     if mapData and mapData.rows then Grid.ROWS = mapData.rows end
 
-    local layout = BuildTerrainLayout(mapId, mapData)
+    local layout, blocksMap = BuildTerrainLayout(mapId, mapData)
+    blocksMap = blocksMap or {}
 
     -- 创建地面容器节点
     local groundParent = scene:CreateChild("Ground")
@@ -415,9 +434,17 @@ function Grid.Create(scene, mapId)
         Grid.tileNodes[x] = {}
         for z = 1, Grid.ROWS do
             local terrain = layout[x][z]
+            -- blocksPath: 优先使用地图数据中的显式设置, 否则用默认表
+            local blocks = nil
+            if blocksMap[x] and blocksMap[x][z] ~= nil then
+                blocks = blocksMap[x][z]
+            elseif Grid.DEFAULT_BLOCKS_PATH[terrain] then
+                blocks = true
+            end
             Grid.cells[x][z] = {
-                terrain  = terrain,
-                occupant = nil,
+                terrain    = terrain,
+                occupant   = nil,
+                blocksPath = blocks,
             }
 
             -- 记录特殊格子
@@ -707,8 +734,29 @@ function Grid.IsPassable(gx, gz)
         return false
     end
     local cell = Grid.cells[gx][gz]
+    if cell.blocksPath then return false end
     local cost = Grid.MOVE_COST[cell.terrain] or 1.0
     return cost < math.huge and cell.occupant == nil
+end
+
+---格子是否可通行（D&D规则：同阵营可穿越，异阵营不可穿越，死亡单位不占格）
+--- 用于寻路中间格判断（可以穿越友军格子，但不能穿越敌军格子）
+---@param gx number
+---@param gz number
+---@param moverTeam string|nil 移动者阵营 "player"/"enemy"，nil时等同于IsPassable
+---@return boolean
+function Grid.IsPassableForTeam(gx, gz, moverTeam)
+    if gx < 1 or gx > Grid.COLS or gz < 1 or gz > Grid.ROWS then
+        return false
+    end
+    local cell = Grid.cells[gx][gz]
+    if cell.blocksPath then return false end
+    local cost = Grid.MOVE_COST[cell.terrain] or 1.0
+    if cost >= math.huge then return false end
+    if cell.occupant == nil then return true end
+    -- 同阵营可穿越（D&D 5e规则：可以穿过友军占据的空间）
+    if moverTeam and cell.occupant.team == moverTeam then return true end
+    return false
 end
 
 ---格子是否可行走（不考虑占位者，仅看地形是否可通行）
@@ -720,6 +768,7 @@ function Grid.IsWalkable(gx, gz)
         return false
     end
     local cell = Grid.cells[gx][gz]
+    if cell.blocksPath then return false end
     local cost = Grid.MOVE_COST[cell.terrain] or 1.0
     return cost < math.huge
 end
@@ -732,8 +781,9 @@ function Grid.GetMoveCost(gx, gz)
     if gx < 1 or gx > Grid.COLS or gz < 1 or gz > Grid.ROWS then
         return math.huge
     end
-    local terrain = Grid.cells[gx][gz].terrain
-    return Grid.MOVE_COST[terrain] or 1.0
+    local cell = Grid.cells[gx][gz]
+    if cell.blocksPath then return math.huge end
+    return Grid.MOVE_COST[cell.terrain] or 1.0
 end
 
 ---检查一个角色是否站在祭坛上
@@ -754,8 +804,9 @@ end
 ---@param sx number 起始X
 ---@param sz number 起始Z
 ---@param maxDist number 最大移动距离(浮点, 5英尺=1格)
----@return table reachable {{gx, gz, cost}, ...}
-function Grid.GetReachableTiles(sx, sz, maxDist)
+---@param moverTeam string|nil 移动者阵营，用于D&D规则：可穿过友军但不可穿过敌军
+---@return table reachable {{gx, gz, cost}, ...} 仅含可停留的空格（无占位者）
+function Grid.GetReachableTiles(sx, sz, maxDist, moverTeam)
     local dist = {}
     local queue = {}
     local startKey = sx .. "," .. sz
@@ -776,16 +827,20 @@ function Grid.GetReachableTiles(sx, sz, maxDist)
 
         if cost > (dist[curKey] or 999) then goto continue end
 
+        -- 只将无占位者的格子加入可停留结果（不能停在任何人的格子上）
         if cost > 0 then
-            table.insert(result, {gx = cx, gz = cz, cost = cost})
+            local cell = Grid.cells[cx] and Grid.cells[cx][cz]
+            if cell and cell.occupant == nil then
+                table.insert(result, {gx = cx, gz = cz, cost = cost})
+            end
         end
 
-        -- 8 方向扩展
+        -- 8 方向扩展（用IsPassableForTeam：可穿越友军格，不可穿越敌军格）
         for dx = -1, 1 do
             for dz = -1, 1 do
                 if dx ~= 0 or dz ~= 0 then
                     local nx, nz = cx + dx, cz + dz
-                    if Grid.IsPassable(nx, nz) then
+                    if Grid.IsPassableForTeam(nx, nz, moverTeam) then
                         local terrainCost = Grid.GetMoveCost(nx, nz)
                         local stepBase = (dx ~= 0 and dz ~= 0) and Grid.SQRT2 or 1.0
                         local stepCost = stepBase * terrainCost
@@ -811,8 +866,9 @@ end
 ---@param sz number 起始Z
 ---@param tx number 目标X
 ---@param tz number 目标Z
+---@param moverTeam string|nil 移动者阵营，用于D&D规则：可穿过友军但不可穿过敌军
 ---@return table|nil path {{gx,gz}, ...} 不含起点；或 nil(不可达)
-function Grid.FindPath(sx, sz, tx, tz)
+function Grid.FindPath(sx, sz, tx, tz, moverTeam)
     if sx == tx and sz == tz then return {} end
 
     local dist = {}
@@ -854,8 +910,15 @@ function Grid.FindPath(sx, sz, tx, tz)
                 if dx ~= 0 or dz ~= 0 then
                     local nx, nz = cx + dx, cz + dz
                     local nKey = nx .. "," .. nz
-                    -- 终点允许有占位者 (用于接近敌人)
-                    local passable = Grid.IsPassable(nx, nz) or (nx == tx and nz == tz)
+                    -- 中间格：可穿越友军，不可穿越敌军；终点：必须无占位者（不能重叠）
+                    local isTarget = (nx == tx and nz == tz)
+                    local passable
+                    if isTarget then
+                        -- 目的地必须无人占据（不允许重叠）
+                        passable = Grid.IsWalkable(nx, nz) and Grid.GetUnitAt(nx, nz) == nil
+                    else
+                        passable = Grid.IsPassableForTeam(nx, nz, moverTeam)
+                    end
                     if passable then
                         local terrainCost = Grid.GetMoveCost(nx, nz)
                         if terrainCost >= math.huge then goto nextDir end
@@ -981,34 +1044,70 @@ function Grid.ClearAoEPreview()
     Grid.aoePreview = {}
     Grid.aoePreviewGX = -1
     Grid.aoePreviewGZ = -1
+    Grid._aoePreviewHash = ""
+end
+
+--- 上次预览的 shapeParams 哈希 (用于跳过相同预览的重建)
+Grid._aoePreviewHash = ""
+
+--- 构建形状参数哈希 (用于判断预览是否需要重建)
+local function BuildPreviewHash(shapeParams)
+    -- 简单拼接关键字段
+    return string.format("%s_%d_%d_%d_%d_%s_%s_%s",
+        shapeParams.shape or "?",
+        shapeParams.cx or 0, shapeParams.cz or 0,
+        shapeParams.tx or 0, shapeParams.tz or 0,
+        tostring(shapeParams.radius or ""),
+        tostring(shapeParams.length or ""),
+        tostring(shapeParams.sideLength or ""))
 end
 
 ---显示 AoE 效果预览 (橙色半透明, 独立于射程高亮)
----如果中心格没变则跳过重建
----@param centerX number 鼠标悬停的格子X
----@param centerZ number 鼠标悬停的格子Z
----@param radius number AoE半径 (格数)
+---支持多形状: 通过 shapeParams 传入完整形状参数
+---@param centerX number 鼠标悬停/中心格 X
+---@param centerZ number 鼠标悬停/中心格 Z
+---@param radiusOrParams number|table 半径(格数，向后兼容) 或 shapeParams table
 ---@return boolean 是否在射程内 (由调用者判断)
-function Grid.ShowAoEPreview(centerX, centerZ, radius)
-    -- 没变化则跳过
-    if centerX == Grid.aoePreviewGX and centerZ == Grid.aoePreviewGZ then
+function Grid.ShowAoEPreview(centerX, centerZ, radiusOrParams)
+    -- 构建 shapeParams
+    local shapeParams
+    if type(radiusOrParams) == "table" then
+        shapeParams = radiusOrParams
+    else
+        -- 向后兼容: 纯圆形
+        shapeParams = {
+            shape = "sphere",
+            cx = centerX,
+            cz = centerZ,
+            radius = radiusOrParams or 4,
+        }
+    end
+
+    -- 确保 AoEShapes 边界同步
+    AoEShapes.SetBounds(Grid.COLS, Grid.ROWS)
+
+    -- 检查是否需要重建
+    local hash = BuildPreviewHash(shapeParams)
+    if hash == Grid._aoePreviewHash then
         return true
     end
+
     Grid.ClearAoEPreview()
     Grid.aoePreviewGX = centerX
     Grid.aoePreviewGZ = centerZ
+    Grid._aoePreviewHash = hash
+
+    -- 用 AoEShapes 模块获取所有受影响格子
+    local tiles = AoEShapes.GetAffectedTiles(shapeParams)
 
     local aoeMat = CreateMaterial(1.0, 0.55, 0.1, 0.35)
     local hitMat = CreateMaterial(1.0, 0.2, 0.0, 0.55) -- 有单位的格子更亮
-    for x = 1, Grid.COLS do
-        for z = 1, Grid.ROWS do
-            if Grid.InRange(centerX, centerZ, x, z, radius) then
-                local unit = Grid.GetUnitAt(x, z)
-                local mat = (unit and unit.alive) and hitMat or aoeMat
-                local node = Grid.CreateHighlightPlane(x, z, mat)
-                table.insert(Grid.aoePreview, node)
-            end
-        end
+    for _, tile in ipairs(tiles) do
+        local x, z = tile.x, tile.z
+        local unit = Grid.GetUnitAt(x, z)
+        local mat = (unit and unit.alive) and hitMat or aoeMat
+        local node = Grid.CreateHighlightPlane(x, z, mat)
+        table.insert(Grid.aoePreview, node)
     end
     return true
 end
@@ -1083,7 +1182,7 @@ function Grid.GetCharactersOnAltar()
     return result
 end
 
----获取指定区域内的所有角色 (欧式距离)
+---获取指定区域内的所有角色 (欧式距离, 向后兼容)
 ---@param cx number 中心X
 ---@param cz number 中心Z
 ---@param radius number 半径(格数)
@@ -1100,6 +1199,27 @@ function Grid.GetCharactersInRadius(cx, cz, radius, team)
                         table.insert(result, unit)
                     end
                 end
+            end
+        end
+    end
+    return result
+end
+
+---获取 AOE 形状覆盖区域内的所有角色 (支持多形状)
+---@param shapeParams table AoEShapes.GetAffectedTiles 参数
+---@param team string|nil 队伍过滤, nil=全部
+---@return table characters
+function Grid.GetCharactersInAoE(shapeParams, team)
+    AoEShapes.SetBounds(Grid.COLS, Grid.ROWS)
+    local tiles = AoEShapes.GetAffectedTiles(shapeParams)
+    local result = {}
+    local seen = {}  -- 防重复 (同一角色不会出现两次)
+    for _, tile in ipairs(tiles) do
+        local unit = Grid.GetUnitAt(tile.x, tile.z)
+        if unit and unit.alive and not seen[unit] then
+            if team == nil or unit.team == team then
+                result[#result + 1] = unit
+                seen[unit] = true
             end
         end
     end

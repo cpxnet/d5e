@@ -20,10 +20,15 @@ BattleLogger.LOG_LEVEL = LOG_LEVEL
 ---@return table
 function BattleLogger.new(config)
     config = config or {}
+    -- 支持字符串形式: "debug"/"info"/"warn"/"error"
+    local lvl = config.level or LOG_LEVEL.DEBUG
+    if type(lvl) == "string" then
+        lvl = LOG_LEVEL[string.upper(lvl)] or LOG_LEVEL.DEBUG
+    end
     local logger = {
         _type = "BattleLogger",
         instanceId = BattleBase.nextId(),
-        _level = config.level or LOG_LEVEL.DEBUG,
+        _level = lvl,
         _history = {},
         _frameId = 0,
     }

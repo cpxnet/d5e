@@ -4,8 +4,10 @@
 -- ============================================================================
 
 local UI = require("urhox-libs/UI")
-local BM = require("BattleManager")
+local BM = require("battle.BattleController")
 local DnD = require("DnDRules")
+
+local conditionTemplates = require("battle.data.condition_templates")
 
 local BattleUI = {}
 
@@ -36,14 +38,18 @@ local portraitNameLabel_ = nil
 local portraitClassLabel_ = nil
 local portraitHPLabel_ = nil
 local portraitHPBar_ = nil
+local portraitTempHPBar_ = nil
 local portraitACLabel_ = nil
--- 中: 资源指示 + 行动/技能栏
-local resourcePanel_ = nil
-local actionColumnsScroll_ = nil  -- 行动分栏横向滚动容器
-local actionColumnsPanel_ = nil  -- 行动分栏内容面板
--- 右: 法术位指示
-local slotsPanel_ = nil
+local portraitMoveLabel_ = nil
+local actionColumnsPanel_ = nil  -- 行动分栏内容面板 (4区横排)
 local statusPanel_ = nil
+
+-- 法术操作栏 (替换整个操作栏)
+local spellBarPanel_ = nil      -- 法术栏容器
+
+-- 纵向弹框
+local popupOverlay_ = nil       -- 全屏蒙版 (点击关闭)
+local popupContent_ = nil       -- 弹框内容区 ScrollView
 
 -- 右侧日志面板
 local logContainer_ = nil    -- 整个日志面板容器 (可显隐)
@@ -59,6 +65,12 @@ local reactionActionsPanel_ = nil
 -- 结果覆盖层
 local resultOverlay_ = nil
 local resultTextLabel_ = nil
+local resultContentPanel_ = nil
+
+-- 游戏菜单
+local menuBtn_ = nil
+local menuPanel_ = nil
+local menuVisible_ = false
 
 -- Toast 通知
 local toastPanel_ = nil
@@ -68,6 +80,7 @@ local toastVisible_ = false
 local logEntries_ = {}
 local viewingCharacter_ = nil  -- 正在查看的非当前回合角色 (nil = 查看当前角色)
 local MAX_LOG_ENTRIES = 80
+local TURN_ORDER_SLOTS = 7  -- 行动序列条固定显示的头像槽数量
 
 -- ============================================================================
 -- 颜色常量 (BG3 深色主题)
@@ -96,6 +109,14 @@ local C = {
     COVEN_ON   = {180, 90, 230, 255},
     COVEN_OFF  = {100, 55, 55, 160},
     LOG_BG     = {15, 12, 20, 240},
+    -- 日志颜色
+    LOG_ATTACK = {230, 225, 215, 230},   -- 白色 - 攻击/命中
+    LOG_DAMAGE = {220, 80, 80, 230},     -- 红色 - 伤害/击败
+    LOG_HEAL   = {80, 200, 100, 230},    -- 绿色 - 治疗/恢复
+    LOG_SPELL  = {180, 130, 230, 230},   -- 紫色 - 法术/施法
+    LOG_SYSTEM = {160, 155, 145, 200},   -- 灰色 - 系统/回合信息
+    LOG_SAVE   = {100, 180, 230, 220},   -- 蓝色 - 豁免/检定
+    LOG_CRIT   = {255, 215, 0, 240},     -- 金色 - 暴击
 }
 
 -- ============================================================================
@@ -195,6 +216,7 @@ function BattleUI.BuildUI()
             BattleUI.CreateBottomBar(),
             BattleUI.CreateLogPanel(),
             BattleUI.CreateLogToggle(),
+            BattleUI.CreateGameMenu(),
             BattleUI.CreateReactionModal(),
             BattleUI.CreateToast(),
             BattleUI.CreateResultOverlay(),
@@ -216,9 +238,9 @@ function BattleUI.CreateTopBar()
 
     turnOrderPanel_ = UI.Panel {
         flexDirection = "row",
-        gap = 3,
-        flexShrink = 1,
-        flexWrap = "wrap",
+        gap = 6,
+        flexShrink = 0,
+        alignItems = "center",
         children = {},
     }
 
@@ -226,6 +248,19 @@ function BattleUI.CreateTopBar()
         text = "",
         fontSize = 10,
         fontColor = C.COVEN_ON,
+    }
+
+    -- 游戏菜单按钮
+    menuBtn_ = UI.Button {
+        text = "菜单",
+        variant = "text",
+        fontSize = 11,
+        fontColor = C.TEXT_DIM,
+        width = 40,
+        height = 28,
+        onClick = function(self)
+            BattleUI.ToggleGameMenu()
+        end,
     }
 
     return UI.Panel {
@@ -241,7 +276,7 @@ function BattleUI.CreateTopBar()
                 flexDirection = "row",
                 justifyContent = "space-between",
                 alignItems = "center",
-                children = { turnInfoLabel_, covenLabel_ },
+                children = { turnInfoLabel_, covenLabel_, menuBtn_ },
             },
             turnOrderPanel_,
         }
@@ -253,7 +288,7 @@ end
 -- ============================================================================
 
 function BattleUI.CreateBottomBar()
-    -- === 左: 角色肖像区 ===
+    -- === 左下角独立角色信息面板 (设计文档 §3) ===
     portraitNameLabel_ = UI.Label {
         text = "-",
         fontSize = 14,
@@ -275,61 +310,25 @@ function BattleUI.CreateBottomBar()
         height = 8,
         width = "100%",
     }
+    portraitTempHPBar_ = UI.ProgressBar {
+        value = 0,
+        variant = "info",
+        height = 5,
+        width = "100%",
+        visible = false,
+    }
     portraitACLabel_ = UI.Label {
         text = "AC: -",
         fontSize = 10,
         fontColor = C.TEXT_DIM,
     }
-
-    portraitPanel_ = UI.Panel {
-        width = 130,
-        flexDirection = "column",
-        gap = 2,
-        padding = 6,
-        backgroundColor = C.BG_LIGHT,
-        borderRadius = 6,
-        children = {
-            portraitNameLabel_,
-            portraitClassLabel_,
-            portraitHPBar_,
-            portraitHPLabel_,
-            portraitACLabel_,
-        }
-    }
-    local portraitPanel = portraitPanel_
-
-    -- === 中左: 资源指示器 (行动/附赠/反应/移动) ===
-    resourcePanel_ = UI.Panel {
-        flexDirection = "column",
-        gap = 2,
-        width = 72,
-        padding = 4,
-        children = {},
+    portraitMoveLabel_ = UI.Label {
+        text = "移动: -/-",
+        fontSize = 10,
+        fontColor = C.TEXT_DIM,
     }
 
-    -- === 中: 行动分栏 (横向滚动 + 各栏纵向滚动) ===
-    actionColumnsPanel_ = UI.Panel {
-        flexDirection = "row",
-        gap = 6,
-        alignItems = "flex-start",
-        children = {},
-    }
-    actionColumnsScroll_ = UI.ScrollView {
-        flex = 1,
-        flexShrink = 1,
-        maxHeight = 120,
-        scrollX = true,
-        scrollY = false,
-        showScrollbar = true,
-        children = { actionColumnsPanel_ },
-    }
-
-    -- === 右: 法术位 + 状态效果 ===
-    slotsPanel_ = UI.Panel {
-        flexDirection = "column",
-        gap = 2,
-        children = {},
-    }
+    -- 状态效果 — 面板外上方，左对齐
     statusPanel_ = UI.Panel {
         flexDirection = "row",
         gap = 3,
@@ -337,41 +336,156 @@ function BattleUI.CreateBottomBar()
         children = {},
     }
 
-    local rightInfoPanel = UI.Panel {
-        width = 110,
+    portraitBox_ = UI.Panel {
+        width = 160,
         flexDirection = "column",
-        gap = 3,
-        padding = 4,
+        gap = 2,
+        padding = 8,
+        backgroundColor = C.BG_DARK,
+        borderRadius = 6,
         children = {
-            slotsPanel_,
-            statusPanel_,
+            portraitNameLabel_,
+            portraitClassLabel_,
+            portraitTempHPBar_,
+            portraitHPBar_,
+            portraitHPLabel_,
+            portraitACLabel_,
+            portraitMoveLabel_,
         }
     }
 
-    -- === 组合底部栏 ===
-    bottomBar_ = UI.Panel {
+    portraitPanel_ = UI.Panel {
         position = "absolute",
-        bottom = 6, left = 6, right = 50,
-        backgroundColor = C.BG_DARK,
-        borderRadius = 6,
-        padding = 6,
+        bottom = 6, left = 6,
+        width = 160,
         flexDirection = "column",
         gap = 4,
         children = {
+            statusPanel_,
+            portraitBox_,
+        }
+    }
+
+    -- === 底部居中操作栏 (设计文档 §4) ===
+    -- 横向扁条: [武器区] | [动作两行] | [附赠两行] | [结束回合]
+    -- 高度约4倍字体高度 (~48px)
+
+    actionColumnsPanel_ = UI.Panel {
+        flexDirection = "row",
+        gap = 4,
+        alignItems = "stretch",
+        children = {},
+    }
+
+    bottomBar_ = UI.Panel {
+        position = "absolute",
+        bottom = 6,
+        alignSelf = "center",
+        backgroundColor = C.BG_DARK,
+        borderRadius = 6,
+        paddingHorizontal = 8,
+        paddingVertical = 4,
+        flexDirection = "row",
+        alignItems = "stretch",
+        children = { actionColumnsPanel_ },
+    }
+
+    -- === 法术操作栏 (替换操作栏时显示) ===
+    spellBarPanel_ = UI.Panel {
+        position = "absolute",
+        bottom = 6,
+        left = "50%",
+        translateX = -320,
+        width = 640,
+        flexDirection = "row",
+        gap = 4,
+        alignItems = "flex-end",
+        visible = false,
+        children = {},
+    }
+
+    -- === 纵向弹框蒙版 ===
+    popupContent_ = UI.Panel {
+        flexDirection = "column",
+        gap = 2,
+        width = "100%",
+        children = {},
+    }
+    popupOverlay_ = UI.Panel {
+        position = "absolute",
+        top = 0, left = 0, right = 0, bottom = 0,
+        visible = false,
+        -- 透明蒙版, 点击关闭
+        onClick = function(self)
+            BattleUI.ClosePopup()
+        end,
+        children = {
+            -- 弹框容器 (绝对定位, 由 ShowPopup 动态设置位置)
             UI.Panel {
-                flexDirection = "row",
-                gap = 6,
-                alignItems = "flex-start",
+                id = "popupBox",
+                position = "absolute",
+                bottom = 60,
+                left = "50%",
+                translateX = -80,
+                width = 170,
+                maxHeight = 260,
+                backgroundColor = C.BG_DARK,
+                borderRadius = 6,
+                borderWidth = 1,
+                borderColor = C.BORDER,
+                padding = 4,
+                flexDirection = "column",
+                -- 阻止点击穿透到蒙版
+                onClick = function(self) end,
                 children = {
-                    portraitPanel,
-                    resourcePanel_,
-                    actionColumnsScroll_,
-                    rightInfoPanel,
+                    UI.ScrollView {
+                        width = "100%",
+                        flex = 1,
+                        flexShrink = 1,
+                        scrollX = false,
+                        scrollY = true,
+                        showScrollbar = true,
+                        children = { popupContent_ },
+                    },
                 },
             },
         }
     }
-    return bottomBar_
+
+    return UI.Panel {
+        position = "absolute",
+        top = 0, left = 0, right = 0, bottom = 0,
+        pointerEvents = "box-none",
+        children = {
+            portraitPanel_,
+            bottomBar_,
+            spellBarPanel_,
+            popupOverlay_,
+        }
+    }
+end
+
+--- 显示纵向弹框 (通用/职业能力/物品)
+---@param items table[] 弹框内容按钮列表 {label, tip, variant, onClick, opts}
+function BattleUI.ShowPopup(items)
+    local children = {}
+    for _, item in ipairs(items) do
+        table.insert(children, ActionButton(
+            item.label, item.tip, item.variant or "secondary",
+            function()
+                BattleUI.ClosePopup()
+                if item.onClick then item.onClick() end
+            end,
+            item.opts or {height = 28, fontSize = 10}
+        ))
+    end
+    ReplaceChildren(popupContent_, children)
+    popupOverlay_:Show()
+end
+
+--- 关闭纵向弹框
+function BattleUI.ClosePopup()
+    popupOverlay_:Hide()
 end
 
 -- ============================================================================
@@ -552,6 +666,55 @@ end
 -- Toast 通知
 -- ============================================================================
 
+-- ============================================================================
+-- 游戏菜单浮层
+-- ============================================================================
+
+function BattleUI.CreateGameMenu()
+    menuPanel_ = UI.Panel {
+        position = "absolute",
+        top = 44, right = 6,
+        width = 140,
+        backgroundColor = C.BG_DARK,
+        borderRadius = 6,
+        borderWidth = 1,
+        borderColor = C.BORDER,
+        padding = 6,
+        flexDirection = "column",
+        gap = 4,
+        visible = false,
+        children = {
+            UI.Button {
+                text = "退出战斗",
+                variant = "outlined",
+                fontSize = 13,
+                width = "100%",
+                height = 32,
+                fontColor = {220, 160, 160, 255},
+                onClick = function(self)
+                    BattleUI.ToggleGameMenu()
+                    local ok, SM = pcall(require, "screens.ScreenManager")
+                    if ok and SM then
+                        SM.switchTo("Hub")
+                    end
+                end,
+            },
+        }
+    }
+    return menuPanel_
+end
+
+function BattleUI.ToggleGameMenu()
+    menuVisible_ = not menuVisible_
+    if menuPanel_ then
+        if menuVisible_ then
+            menuPanel_:Show()
+        else
+            menuPanel_:Hide()
+        end
+    end
+end
+
 function BattleUI.CreateToast()
     toastPanel_ = UI.Panel {
         position = "absolute",
@@ -613,29 +776,30 @@ function BattleUI.CreateResultOverlay()
         fontColor = C.GOLD,
     }
 
+    resultContentPanel_ = UI.Panel {
+        flexDirection = "column",
+        gap = 6,
+        width = 380,
+        padding = 20,
+        backgroundColor = C.BG_DARK,
+        borderRadius = 10,
+        borderWidth = 2,
+        borderColor = C.GOLD,
+        alignItems = "center",
+        children = {
+            resultTextLabel_,
+        }
+    }
+
     resultOverlay_ = UI.Panel {
         position = "absolute",
         top = 0, left = 0, right = 0, bottom = 0,
-        backgroundColor = {0, 0, 0, 160},
+        backgroundColor = {0, 0, 0, 180},
         justifyContent = "center",
         alignItems = "center",
         visible = false,
         children = {
-            resultTextLabel_,
-            UI.Button {
-                text = "Return to Hub",
-                variant = "primary",
-                width = 200,
-                height = 44,
-                fontSize = 16,
-                marginTop = 24,
-                onClick = function(self)
-                    local ok, SM = pcall(require, "screens.ScreenManager")
-                    if ok and SM then
-                        SM.switchTo("Hub")
-                    end
-                end,
-            },
+            resultContentPanel_,
         }
     }
     return resultOverlay_
@@ -664,6 +828,8 @@ function BattleUI.OnStateChange(state, data)
         BattleUI.ShowSpellLevelMenu(data)
     elseif state == BM.STATE.CHOOSE_TARGET then
         BattleUI.ShowTargetHint()
+    elseif state == BM.STATE.CHOOSE_MULTI_TARGET then
+        BattleUI.ShowMultiTargetHint()
     elseif state == BM.STATE.ANIMATING then
         BattleUI.ShowAnimatingHint()
     elseif state == BM.STATE.AWAITING_REACTION then
@@ -698,7 +864,13 @@ function BattleUI.OnTurnOrderUpdate(turnOrder, currentIndex)
         local c = turnOrder[currentIndex]
         turnInfoLabel_:SetText(
             string.format("第 %d 轮 | %s 的回合", BM.roundNumber, c.name))
-        BattleUI.RefreshCharInfo(c)
+        -- 敌人回合: 隐藏角色信息面板; 玩家回合: 显示
+        if c.team == "player" then
+            if portraitPanel_ then portraitPanel_:Show() end
+            BattleUI.RefreshCharInfo(c)
+        else
+            if portraitPanel_ then portraitPanel_:Hide() end
+        end
     end
 end
 
@@ -737,8 +909,8 @@ function BattleUI.RefreshCharInfo(c)
     portraitNameLabel_:SetFontColor(nameColor)
 
     -- 肖像面板背景色
-    if portraitPanel_ then
-        portraitPanel_:SetStyle({ backgroundColor = panelBg })
+    if portraitBox_ then
+        portraitBox_:SetStyle({ backgroundColor = panelBg })
     end
 
     -- 职业
@@ -771,99 +943,49 @@ function BattleUI.RefreshCharInfo(c)
         portraitHPBar_:SetVariant("error")
     end
 
+    -- 临时HP条 (灰蓝色, 在HP条上方)
+    if c.tempHP and c.tempHP > 0 then
+        local tempRatio = c.tempHP / math.max(c.maxHP, 1)
+        if tempRatio > 1 then tempRatio = 1 end
+        portraitTempHPBar_:SetValue(tempRatio)
+        portraitTempHPBar_:Show()
+    else
+        portraitTempHPBar_:SetValue(0)
+        portraitTempHPBar_:Hide()
+    end
+
     -- AC + 额外信息
     local acParts = { "AC: " .. c.ac }
     if c.arcaneWard and c.arcaneWard > 0 then
         table.insert(acParts, "结界:" .. c.arcaneWard .. "/" .. (c.arcaneWardMax or 0))
     end
     if c.tempHP and c.tempHP > 0 then
-        table.insert(acParts, "临时HP:" .. c.tempHP)
+        table.insert(acParts, "临时:" .. c.tempHP)
     end
     portraitACLabel_:SetText(table.concat(acParts, " | "))
 
     -- 资源指示器
     BattleUI.RefreshResources(c)
-    -- 法术位
-    BattleUI.RefreshSpellSlots(c)
     -- 状态效果
     BattleUI.RefreshStatusEffects(c)
 end
 
 function BattleUI.RefreshResources(c)
-    local items = {}
-
-    local function dot(label, on, colorOn)
-        table.insert(items, UI.Label {
-            text = (on and "● " or "○ ") .. label,
-            fontSize = 9,
-            fontColor = on and colorOn or C.OFF,
-        })
-    end
-
-    dot("行动", c.hasAction, C.ACTION_ON)
-    dot("附赠", c.hasBonusAction, C.BONUS_ON)
-    dot("反应", c.hasReaction, C.REACT_ON)
-
-    table.insert(items, UI.Label {
-        text = "移动:" .. math.floor(c.movementLeft) .. "/" .. c.speed,
-        fontSize = 9,
-        fontColor = c.movementLeft >= 1 and C.MOVE_ON or C.OFF,
-    })
-
-    ReplaceChildren(resourcePanel_, items)
+    portraitMoveLabel_:SetText("移动: " .. math.floor(c.movementLeft) .. "/" .. c.speed)
+    portraitMoveLabel_:SetFontColor(c.movementLeft >= 1 and C.MOVE_ON or C.OFF)
 end
 
-function BattleUI.RefreshSpellSlots(c)
-    local children = {}
 
-    -- 普通法术位
-    if c.spellSlots then
-        local hasAny = false
-        for lv = 1, 9 do
-            if c.spellSlots[lv] then hasAny = true end
-        end
-        if hasAny then
-            for lv = 1, 9 do
-                local s = c.spellSlots[lv]
-                if s then
-                    local dots = ""
-                    for i = 1, s.max do
-                        dots = dots .. (i <= s.cur and "◆" or "◇")
-                    end
-                    table.insert(children, UI.Label {
-                        text = lv .. "环" .. dots,
-                        fontSize = 8,
-                        fontColor = s.cur > 0 and {170, 140, 240, 255} or C.OFF,
-                    })
-                end
-            end
-        end
-    end
-
-    -- 契约位
-    if c.pactSlots then
-        local ps = c.pactSlots
-        local dots = ""
-        for i = 1, ps.max do
-            dots = dots .. (i <= ps.cur and "◆" or "◇")
-        end
-        table.insert(children, UI.Label {
-            text = "契约(" .. ps.level .. "环)" .. dots,
-            fontSize = 8,
-            fontColor = ps.cur > 0 and {90, 190, 170, 255} or C.OFF,
-        })
-    end
-
-    ReplaceChildren(slotsPanel_, children)
-end
 
 function BattleUI.RefreshStatusEffects(c)
     local children = {}
     local effects = BM.GetStatusEffects(c)
     if #effects > 0 then
         for _, effect in ipairs(effects) do
-            local label = BM.GetStatusEffectName(effect.type)
-            local cat = BM.GetStatusEffectCategory(effect.type)
+            -- ICondition 用 conditionType，旧格式用 type
+            local effectType = effect.conditionType or effect.type
+            local label = BM.GetStatusEffectName(effectType)
+            local cat = BM.GetStatusEffectCategory(effectType)
 
             local chipColor = "default"
             if cat == "buff" then chipColor = "success"
@@ -876,12 +998,25 @@ function BattleUI.RefreshStatusEffects(c)
                 durStr = " " .. effect.duration .. "轮"
             end
 
-            -- 专注标记
+            -- 专注标记：ICondition 自身无 concentration，从 condition_templates 查
             local concStr = ""
-            if effect.concentration then concStr = " [专注]" end
+            local tmpl = effectType and conditionTemplates[effectType]
+            if (tmpl and tmpl.concentration) or effect.concentration then
+                concStr = " [专注]"
+            end
+
+            -- source：ICondition 的 source 是 Entity(table)，旧格式是 string
+            local sourceName = "?"
+            if effect.source then
+                if type(effect.source) == "table" then
+                    sourceName = effect.source.name or "?"
+                else
+                    sourceName = tostring(effect.source)
+                end
+            end
 
             table.insert(children, UI.Tooltip {
-                content = label .. durStr .. concStr .. "\n来源: " .. (effect.source or "?"),
+                content = label .. durStr .. concStr .. "\n来源: " .. sourceName,
                 position = "top",
                 delay = 0.5,
                 maxWidth = 200,
@@ -917,70 +1052,136 @@ end
 
 function BattleUI.RefreshTurnOrder(turnOrder, currentIndex)
     local children = {}
-    for i, c in ipairs(turnOrder) do
-        local isCurrent = (i == currentIndex)
+    local n = #turnOrder
+    if n == 0 then
+        ReplaceChildren(turnOrderPanel_, children)
+        return
+    end
+
+    -- 构建从当前角色开始的循环显示列表（当前角色始终在最左）
+    -- 跳过真正死亡的单位（alive=false 且 dying=false），濒死玩家（dying=true）仍保留
+    local ordered = {}
+    for offset = 0, n - 1 do
+        local idx = ((currentIndex - 1 + offset) % n) + 1
+        local c = turnOrder[idx]
+        -- 当前行动者（offset=0）无论如何都显示；死亡且非濒死的跳过
+        if offset == 0 or c.alive or c.dying then
+            table.insert(ordered, c)
+            if #ordered >= TURN_ORDER_SLOTS then break end
+        end
+    end
+
+    local SLOT_HEIGHT = 32
+    local SLOT_RADIUS = 6
+
+    for slot, c in ipairs(ordered) do
+        local isCurrent = (slot == 1)
+        local isPlayer = (c.team == "player")
+        local alive = c.alive
+
+        -- 边框: 友方蓝、敌方红，当前角色加粗
+        local borderCol, borderW
+        if not alive then
+            borderCol = {80, 80, 80, 150}
+            borderW = 1
+        elseif isCurrent then
+            borderCol = isPlayer and {80, 180, 255, 255} or {255, 80, 80, 255}
+            borderW = 2
+        else
+            borderCol = isPlayer and {60, 130, 200, 200} or {200, 60, 60, 200}
+            borderW = 1
+        end
+
+        -- 背景: 队伍色调
         local bgColor
-        if not c.alive then
+        if not alive then
             bgColor = C.DEAD_BG
         elseif isCurrent then
-            bgColor = C.CURRENT_BG
-        elseif c.team == "player" then
-            bgColor = C.PLAYER_BG
+            bgColor = isPlayer and {40, 80, 150, 240} or {150, 40, 40, 240}
+        elseif isPlayer then
+            bgColor = {35, 65, 120, 200}
         else
-            bgColor = C.ENEMY_BG
+            bgColor = {120, 35, 35, 200}
         end
 
-        local nameStr = c.name
-        if not c.alive then nameStr = nameStr .. " ✕" end
-
-        -- 当前回合角色加粗边框 (友方绿色, 敌方红色)
-        local borderW = 0
-        local borderCol = {0, 0, 0, 0}
-        if isCurrent and c.alive then
-            borderW = 2
-            if c.team == "player" then
-                borderCol = {80, 220, 80, 255}   -- 绿色
-            else
-                borderCol = {240, 70, 70, 255}    -- 红色
+        -- 角色名: 截断过长的名字
+        local displayName = c.name or "?"
+        if #displayName > 12 then
+            -- UTF-8 安全截断
+            local truncated = ""
+            local byteIdx = 1
+            local charCount = 0
+            while byteIdx <= #displayName and charCount < 4 do
+                local b = displayName:byte(byteIdx)
+                local charLen = (b >= 0xF0 and 4) or (b >= 0xE0 and 3) or (b >= 0xC0 and 2) or 1
+                truncated = truncated .. displayName:sub(byteIdx, byteIdx + charLen - 1)
+                byteIdx = byteIdx + charLen
+                charCount = charCount + 1
             end
+            displayName = truncated .. ".."
         end
+
+        -- Tooltip 内容: 名字 + HP + 状态
+        local tipParts = { c.name }
+        if alive then
+            table.insert(tipParts, string.format("HP: %d/%d", c.currentHP, c.maxHP))
+            local effects = BM.GetStatusEffects(c)
+            if #effects > 0 then
+                local names = {}
+                for _, e in ipairs(effects) do
+                    table.insert(names, BM.GetStatusEffectName(e.type))
+                end
+                table.insert(tipParts, "状态: " .. table.concat(names, ", "))
+            end
+        else
+            table.insert(tipParts, "已阵亡")
+        end
+        local tipText = table.concat(tipParts, "\n")
 
         -- 捕获循环变量
         local charRef = c
 
-        table.insert(children, UI.Panel {
-            paddingHorizontal = 6,
-            paddingVertical = 3,
-            borderRadius = 4,
+        local slotPanel = UI.Panel {
+            height = SLOT_HEIGHT,
+            paddingHorizontal = 8,
+            paddingVertical = 2,
+            borderRadius = SLOT_RADIUS,
             backgroundColor = bgColor,
             borderWidth = borderW,
             borderColor = borderCol,
-            cursor = c.alive and "pointer" or "default",
+            justifyContent = "center",
+            alignItems = "center",
+            cursor = alive and "pointer" or "default",
+            opacity = alive and 1.0 or 0.5,
             onClick = function(self)
                 if not charRef.alive then return end
-                -- 相机移动到该角色
                 if CenterCameraOnCharacter then
                     CenterCameraOnCharacter(charRef)
                 end
-                -- 显示该角色状态信息
                 BattleUI.RefreshCharInfo(charRef)
                 if charRef == BM.currentCharacter then
-                    -- 点回当前角色 → 恢复操作面板
                     viewingCharacter_ = nil
                     BattleUI.OnStateChange(BM.state)
                 else
-                    -- 查看其他角色 → 显示查看提示
                     viewingCharacter_ = charRef
                     BattleUI.ShowViewingHint(charRef)
                 end
             end,
             children = {
                 UI.Label {
-                    text = nameStr,
-                    fontSize = 10,
-                    fontColor = {255, 255, 255, c.alive and 255 or 100},
+                    text = displayName,
+                    fontSize = isCurrent and 11 or 10,
+                    fontColor = {255, 255, 255, alive and 255 or 100},
                 },
             }
+        }
+
+        table.insert(children, UI.Tooltip {
+            content = tipText,
+            position = "bottom",
+            delay = 0.3,
+            maxWidth = 200,
+            children = { slotPanel },
         })
     end
     ReplaceChildren(turnOrderPanel_, children)
@@ -990,14 +1191,34 @@ end
 -- 战斗日志刷新
 -- ============================================================================
 
+--- 根据日志内容关键字推断颜色
+local function getLogColor(msg)
+    -- 暴击 (金色) — 最高优先级
+    if msg:find("暴击") or msg:find("重击") then return C.LOG_CRIT end
+    -- 伤害/击败 (红色)
+    if msg:find("伤害") or msg:find("击败") or msg:find("倒下") or msg:find("死亡")
+       or msg:find("濒死") or msg:find("失去%d") then return C.LOG_DAMAGE end
+    -- 治疗/恢复 (绿色)
+    if msg:find("治疗") or msg:find("恢复") or msg:find("稳定") then return C.LOG_HEAL end
+    -- 法术/施法 (紫色)
+    if msg:find("施放") or msg:find("法术") or msg:find("专注") or msg:find("术位") then return C.LOG_SPELL end
+    -- 豁免/检定 (蓝色)
+    if msg:find("豁免") or msg:find("检定") or msg:find("DC") then return C.LOG_SAVE end
+    -- 攻击/命中 (白色)
+    if msg:find("攻击") or msg:find("命中") or msg:find("未命中") or msg:find("AC") then return C.LOG_ATTACK end
+    -- 默认 (灰色) — 系统信息、回合标记等
+    return C.LOG_SYSTEM
+end
+
 function BattleUI.RefreshCombatLog()
     local startIdx = math.max(1, #logEntries_ - 30)
     local children = {}
     for i = startIdx, #logEntries_ do
+        local msg = logEntries_[i]
         table.insert(children, UI.Label {
-            text = logEntries_[i],
+            text = msg,
             fontSize = 9,
-            fontColor = C.TEXT_DIM,
+            fontColor = getLogColor(msg),
             flexShrink = 1,
         })
     end
@@ -1040,7 +1261,12 @@ local function MakeColumn(title, titleColor, buttons, minWidth)
     }
 end
 
----构建"信息提示"单栏 (用于 move hint / target hint / animating 等)
+---创建一个带资源指示器的操作区域（已废弃，保留兼容）
+local function MakeZone(title, indicator, indicatorColor, buttons, minWidth)
+    return MakeColumn(title, C.TEXT_MUTED, buttons, minWidth)
+end
+
+---构建横向提示行 (用于 move hint / target hint / animating 等)
 ---@param text string
 ---@param textColor table
 ---@param showCancel boolean|nil
@@ -1048,106 +1274,668 @@ local function MakeHintColumn(text, textColor, showCancel)
     local children = {
         UI.Label {
             text = text,
-            fontSize = 11,
+            fontSize = 12,
             fontColor = textColor,
         },
     }
     if showCancel then
         table.insert(children, ActionButton("取消", nil, "text",
             function() BM.CancelAction() end,
-            {height = 28, fontSize = 10, fontColor = C.TEXT_MUTED}))
+            {height = 30, fontSize = 10, fontColor = C.TEXT_MUTED}))
     end
     return UI.Panel {
-        flexDirection = "column",
-        gap = 4,
-        padding = 6,
-        justifyContent = "center",
+        flexDirection = "row",
+        gap = 8,
+        alignItems = "center",
+        paddingHorizontal = 8,
         children = children,
     }
 end
 
 -- ============================================================================
--- 行动菜单 (分栏布局: 基础动作 | 武器 | 戏法 | 1环 | 2环 ...)
+-- 行动菜单 (BG3 风格分区: 武器 | 动作 | 附赠 | 结束回合)
 -- ============================================================================
 
+---构建操作区域: 上行按钮横排 + 下行指示器居中 (设计文档 §4 两行布局)
+---@param buttons table[] 按钮定义列表
+---@param indicator string|nil 资源指示符 (如 ●○、▲△)
+---@param indicatorColor table|nil
+local function MakeActionZone(buttons, indicator, indicatorColor)
+    -- 上行: 按钮横排
+    local btnChildren = {}
+    for _, b in ipairs(buttons) do
+        table.insert(btnChildren, ActionButton(
+            b.label, b.tip, b.variant or "secondary",
+            b.onClick, b.opts or {height = 24, fontSize = 10}
+        ))
+    end
+    local topRow = UI.Panel {
+        flexDirection = "row",
+        gap = 2,
+        alignItems = "center",
+        flexWrap = "wrap",
+        children = btnChildren,
+    }
+
+    -- 分隔线
+    local divider = UI.Panel {
+        height = 1,
+        width = "100%",
+        backgroundColor = C.BORDER,
+        marginVertical = 2,
+    }
+
+    -- 下行: 指示器居中
+    local bottomRow = UI.Panel {
+        flexDirection = "row",
+        justifyContent = "center",
+        alignItems = "center",
+        height = 14,
+        children = indicator and {
+            UI.Label {
+                text = indicator,
+                fontSize = 11,
+                fontColor = indicatorColor or C.TEXT_DIM,
+            },
+        } or {},
+    }
+
+    return UI.Panel {
+        flexDirection = "column",
+        gap = 0,
+        paddingHorizontal = 4,
+        paddingVertical = 3,
+        backgroundColor = C.BG_MID,
+        borderRadius = 4,
+        flexShrink = 0,
+        justifyContent = "center",
+        children = { topRow, divider, bottomRow },
+    }
+end
+
+---构建武器区: 竖向布局 (主手名 / 副手名 / 切换按钮)
+---@param children table[] 预构建的 UI 子节点列表
+local function MakeWeaponZone(children)
+    return UI.Panel {
+        flexDirection = "column",
+        gap = 1,
+        paddingHorizontal = 4,
+        paddingVertical = 2,
+        backgroundColor = C.BG_MID,
+        borderRadius = 4,
+        flexShrink = 0,
+        justifyContent = "center",
+        minWidth = 60,
+        children = children,
+    }
+end
+
+--- 武器名文本标签 (带 tooltip)
+local function WeaponLabel(text, tip, color)
+    local label = UI.Label {
+        text = text,
+        fontSize = 9,
+        fontColor = color or C.TEXT,
+        textAlign = "center",
+    }
+    if tip and tip ~= "" then
+        return UI.Tooltip {
+            content = tip, position = "top", delay = 0.3, maxWidth = 280,
+            children = { label },
+        }
+    end
+    return label
+end
+
+--- 确认结束回合: 有剩余资源时弹出二次确认
+local endTurnConfirming_ = false
+
 function BattleUI.ShowActionMenu()
+    endTurnConfirming_ = false
+    -- 确保操作栏可见, 法术栏隐藏
+    if bottomBar_ then bottomBar_:Show() end
+    if spellBarPanel_ then spellBarPanel_:Hide() end
+
     local c = BM.currentCharacter
     if not c then return end
 
+    local zones = {}
+    local actions = BM.GetAvailableActions()
+
+    -- 按 ID 建立快速查找表
+    local actionById = {}
+    for _, a in ipairs(actions) do actionById[a.id] = a end
+
+    -- ====== ZONE 1: 武器区 (竖向: 主手名 / 副手名 / 切换按钮) ======
+
+    --- 辅助: 构建武器 tooltip 文本
+    local function buildWeaponTip(weapon)
+        if not weapon then return "" end
+        if weapon.isShield then return weapon.name .. " (AC+" .. (weapon.acBonus or 2) .. ")" end
+        local tip = (weapon.damageCount or 1) .. "d" .. (weapon.damageDice or 4)
+        if weapon.damageMod and weapon.damageMod ~= 0 then
+            tip = tip .. string.format("%+d", weapon.damageMod)
+        end
+        tip = tip .. " " .. (weapon.damageType or "")
+        if weapon.range and weapon.range > 1 then
+            tip = tip .. ", 射程" .. weapon.range .. "格"
+        end
+        if weapon.properties and weapon.properties ~= "" then
+            tip = tip .. "\n特性: " .. weapon.properties
+        end
+        if weapon.mastery and DnD.HasWeaponMastery(c, weapon) then
+            local mName = DnD.MasteryNames[weapon.mastery] or weapon.mastery
+            tip = tip .. "\n精通: " .. mName
+        end
+        return tip
+    end
+
+    local weaponZoneChildren = {}
+
+    if c.weaponSets then
+        -- === 新逻辑: 武器组 A/B 切换 ===
+        local setIdx = c.activeWeaponSet or 1
+        local activeSet = c.weaponSets[setIdx]
+        local otherIdx = (setIdx == 1) and 2 or 1
+        local otherSet = c.weaponSets[otherIdx]
+
+        -- 主手 + 副手 同行显示
+        local weaponTexts = {}
+        if activeSet and activeSet.mainHand then
+            weaponTexts[#weaponTexts + 1] = WeaponLabel(
+                activeSet.mainHand.name or "主手",
+                buildWeaponTip(activeSet.mainHand),
+                C.GOLD
+            )
+        end
+        if activeSet and activeSet.offHand then
+            if #weaponTexts > 0 then
+                weaponTexts[#weaponTexts + 1] = UI.Label {
+                    text = "/", fontSize = 9, fontColor = C.TEXT_DIM,
+                }
+            end
+            weaponTexts[#weaponTexts + 1] = WeaponLabel(
+                activeSet.offHand.name or "副手",
+                buildWeaponTip(activeSet.offHand),
+                C.TEXT_DIM
+            )
+        end
+        if #weaponTexts == 0 then
+            weaponTexts[#weaponTexts + 1] = WeaponLabel("空", "未装备武器", C.TEXT_DIM)
+        end
+        weaponZoneChildren[#weaponZoneChildren + 1] = UI.Panel {
+            flexDirection = "row", alignItems = "center", justifyContent = "center",
+            gap = 2,
+            children = weaponTexts,
+        }
+
+        -- 切换按钮 (不消耗任何动作)
+        local otherHasWeapon = otherSet and (otherSet.mainHand or otherSet.offHand)
+        local canSwitch = otherHasWeapon and true or false
+        local switchTip = ""
+        if otherHasWeapon then
+            switchTip = "切换到武器组" .. (otherIdx == 1 and "A" or "B") .. " (自由切换)"
+        else
+            switchTip = "武器组" .. (otherIdx == 1 and "A" or "B") .. " 未装备"
+        end
+
+        weaponZoneChildren[#weaponZoneChildren + 1] = ActionButton(
+            "切换", switchTip, "outlined",
+            function()
+                if not canSwitch then return end
+                c.activeWeaponSet = otherIdx
+                local newSet = c.weaponSets[otherIdx]
+                -- 更新主手武器数据
+                if newSet and newSet.mainHand and not newSet.mainHand.isShield then
+                    c.weapons[1] = newSet.mainHand
+                    c.currentWeaponIndex = 1
+                else
+                    c.weapons[1] = nil
+                end
+                -- 更新副手武器数据
+                if newSet and newSet.offHand and not newSet.offHand.isShield then
+                    c.offHandWeapon = newSet.offHand
+                else
+                    c.offHandWeapon = nil
+                end
+                -- 更新 AC（盾牌增减）
+                local oldHasShield = activeSet and activeSet.offHand and activeSet.offHand.isShield
+                local newHasShield = newSet and newSet.offHand and newSet.offHand.isShield
+                if oldHasShield and not newHasShield then
+                    c.ac = c.ac - (activeSet.offHand.acBonus or 2)
+                elseif not oldHasShield and newHasShield then
+                    c.ac = c.ac + (newSet.offHand.acBonus or 2)
+                end
+                BattleUI.ShowActionMenu()
+            end,
+            { height = 18, fontSize = 9, disabled = not canSwitch }
+        )
+    elseif c.weapons and #c.weapons > 0 then
+        -- === 旧逻辑: weapons 数组轮转（预制角色兼容） ===
+        if not c.currentWeaponIndex then c.currentWeaponIndex = 1 end
+        local wi = c.currentWeaponIndex
+        local weapon = c.weapons[wi]
+
+        -- 主手 + 副手 同行显示
+        local weaponTexts = {}
+        weaponTexts[#weaponTexts + 1] = WeaponLabel(
+            weapon.name, buildWeaponTip(weapon), C.GOLD
+        )
+        if #c.weapons > 1 then
+            local offIdx = (wi % #c.weapons) + 1
+            local offWeapon = c.weapons[offIdx]
+            weaponTexts[#weaponTexts + 1] = UI.Label {
+                text = "/", fontSize = 9, fontColor = C.TEXT_DIM,
+            }
+            weaponTexts[#weaponTexts + 1] = WeaponLabel(
+                offWeapon.name, buildWeaponTip(offWeapon), C.TEXT_DIM
+            )
+        end
+        weaponZoneChildren[#weaponZoneChildren + 1] = UI.Panel {
+            flexDirection = "row", alignItems = "center", justifyContent = "center",
+            gap = 2,
+            children = weaponTexts,
+        }
+        -- 切换按钮
+        if #c.weapons > 1 then
+            weaponZoneChildren[#weaponZoneChildren + 1] = ActionButton(
+                "切换", "切换到下一把武器", "outlined",
+                function()
+                    c.currentWeaponIndex = (c.currentWeaponIndex % #c.weapons) + 1
+                    BattleUI.ShowActionMenu()
+                end,
+                { height = 18, fontSize = 9 }
+            )
+        end
+    end
+    if #weaponZoneChildren > 0 then
+        table.insert(zones, MakeWeaponZone(weaponZoneChildren))
+    end
+
+    -- 区域间分割线
+    local function zoneDivider()
+        return UI.Panel { width = 1, alignSelf = "stretch", backgroundColor = C.BORDER }
+    end
+    if #zones > 0 then table.insert(zones, zoneDivider()) end
+
+    -- ====== ZONE 2: 动作区 (两行) ======
+    local actionButtons = {}
+    local canAttack = c.hasAction or (c.attacksLeft and c.attacksLeft > 0)
+
+    -- [移动] 按钮
+    if actionById["move"] then
+        table.insert(actionButtons, {
+            label = "移动",
+            tip = "消耗移动力移动到相邻格子 (剩余" .. math.floor(c.movementLeft) .. "格)",
+            variant = "secondary",
+            onClick = function() BM.SelectAction("move") end,
+        })
+    end
+
+    -- [攻击] 按钮
+    local wi = c.currentWeaponIndex or 1
+    local currentWeapon = c.weapons and c.weapons[wi]
+    if currentWeapon then
+        local attackLabel = "攻击"
+        if c.attacksLeft and c.attacksLeft > 0 and not c.hasAction then
+            attackLabel = "额外攻击"
+        end
+        table.insert(actionButtons, {
+            label = attackLabel,
+            tip = currentWeapon.name .. "攻击",
+            variant = canAttack and "secondary" or "outlined",
+            onClick = function()
+                BM.state = BM.STATE.CHOOSE_WEAPON
+                BM.SelectWeapon(wi)
+            end,
+            opts = {height = 24, fontSize = 10, disabled = not canAttack},
+        })
+    end
+
+    -- [精通] 按钮 (主手)
+    if currentWeapon and currentWeapon.mastery and DnD.HasWeaponMastery(c, currentWeapon) then
+        local mName = DnD.MasteryNames[currentWeapon.mastery] or currentWeapon.mastery
+        table.insert(actionButtons, {
+            label = mName,
+            tip = "武器精通效果, 命中时自动触发",
+            variant = canAttack and "primary" or "outlined",
+            onClick = function()
+                BM.state = BM.STATE.CHOOSE_WEAPON
+                BM.SelectWeapon(wi)
+            end,
+            opts = {height = 24, fontSize = 10, disabled = not canAttack},
+        })
+    end
+
+    -- [通用.] — 纵向弹框
+    local hasGeneral = c.hasAction and (actionById["dash"] or actionById["disengage"]
+        or actionById["dodge"] or actionById["help"] or actionById["hide"])
+    table.insert(actionButtons, {
+        label = "通用.",
+        tip = "通用动作: 疾走/撤离/回避/协助/躲藏",
+        variant = hasGeneral and "secondary" or "outlined",
+        onClick = function() BattleUI.ShowGeneralActions() end,
+        opts = {height = 24, fontSize = 10, disabled = not hasGeneral},
+    })
+
+    -- [法术.] — 切换到法术操作栏
+    local hasSpells = false
+    if c.cantrips and #c.cantrips > 0 then hasSpells = true end
+    if c.spells then
+        for _, s in ipairs(c.spells) do
+            if not s.isReaction and not s.isBonusAction then
+                hasSpells = true
+                break
+            end
+        end
+    end
+    if hasSpells then
+        table.insert(actionButtons, {
+            label = "法术.",
+            tip = "进入法术施放模式",
+            variant = c.hasAction and "secondary" or "outlined",
+            onClick = function() BattleUI.ShowSpellBar() end,
+            opts = {height = 24, fontSize = 10, disabled = not c.hasAction},
+        })
+    end
+
+    -- [职业能力.] — 纵向弹框
+    local features = BM.GetActivatableFeatures()
+    local actionFeatures = {}
+    for _, f in ipairs(features) do
+        if f.actionType == "action" or f.actionType == "free" then
+            table.insert(actionFeatures, f)
+        end
+    end
+    if #actionFeatures > 0 then
+        local anyCanUse = false
+        for _, f in ipairs(actionFeatures) do
+            if f.canUse then anyCanUse = true; break end
+        end
+        table.insert(actionButtons, {
+            label = "职业能力.",
+            tip = "查看并使用职业能力",
+            variant = anyCanUse and "secondary" or "outlined",
+            onClick = function() BattleUI.ShowFeatureActions() end,
+            opts = {height = 24, fontSize = 10, disabled = not anyCanUse},
+        })
+    end
+
+    -- [物品.] — 纵向弹框
+    table.insert(actionButtons, {
+        label = "物品.",
+        tip = "使用物品 (暂未实现)",
+        variant = "outlined",
+        onClick = function()
+            BattleUI.ShowToast("物品系统暂未实现", 2.0)
+        end,
+        opts = {height = 24, fontSize = 10, fontColor = C.TEXT_MUTED},
+    })
+
+    -- 动作点指示器 (已用=○ 未用=●, 统一绿色)
+    -- 动作如潮: 总共2个动作点, 第1个一定已消耗(触发动作如潮的前提), 第2个看 hasAction
+    local totalActions = c.actionSurgeUsed and 2 or 1
+    local usedActions
+    if c.actionSurgeUsed then
+        usedActions = c.hasAction and 1 or 2  -- 第1个必定已用; hasAction=true说明第2个还在
+    else
+        usedActions = c.hasAction and 0 or 1
+    end
+    local actionDots = string.rep("●", totalActions - usedActions) .. string.rep("○", usedActions)
+    table.insert(zones, MakeActionZone(actionButtons, actionDots, C.ACTION_ON))
+
+    table.insert(zones, zoneDivider())
+
+    -- ====== ZONE 3: 附赠动作区 (两行) ======
+    local bonusButtons = {}
+
+    local bonusActionIds = {"offhand_attack", "cunning_dash", "cunning_disengage", "cunning_hide"}
+    local bonusTips = {
+        offhand_attack = "用副手武器进行一次攻击",
+        cunning_dash = "灵巧动作: 附赠动作疾跑",
+        cunning_disengage = "灵巧动作: 附赠动作撤离",
+        cunning_hide = "灵巧动作: 附赠动作隐匿",
+    }
+    for _, id in ipairs(bonusActionIds) do
+        local a = actionById[id]
+        if a then
+            table.insert(bonusButtons, {
+                label = a.label, tip = bonusTips[id], variant = "secondary",
+                onClick = function() BM.SelectAction(id) end,
+            })
+        end
+    end
+
+    -- 附赠动作职业能力
+    for _, f in ipairs(features) do
+        if f.actionType == "bonus" then
+            local usesStr = ""
+            if f.uses ~= nil and f.maxUses ~= nil then
+                usesStr = " (" .. f.uses .. "/" .. f.maxUses .. ")"
+            end
+            table.insert(bonusButtons, {
+                label = f.name .. usesStr,
+                tip = f.effect ~= "" and f.effect or f.name,
+                variant = f.canUse and "secondary" or "outlined",
+                onClick = function()
+                    BM.UseFeature(f.index)
+                    BattleUI.ShowActionMenu()
+                end,
+                opts = {height = 24, fontSize = 10, disabled = not f.canUse},
+            })
+        end
+    end
+
+    -- 附赠动作法术
+    if c.spells and c.hasBonusAction then
+        for i, spell in ipairs(c.spells) do
+            if spell.isBonusAction and not spell.isReaction then
+                local canCast = spell.atWill or (spell.level and spell.level == 0)
+                    or (spell.level and DnD.HasSpellSlot(c, spell.level))
+                local tip = spell.effect or ""
+                if spell.damageCount then
+                    tip = spell.damageCount .. "d" .. spell.damageDice .. " " .. (spell.damageType or "") .. "\n" .. tip
+                end
+                if spell.range then tip = tip .. "\n射程: " .. spell.range .. "格" end
+                if spell.concentration then tip = tip .. "\n需要专注" end
+                table.insert(bonusButtons, {
+                    label = spell.name, tip = tip,
+                    variant = canCast and "primary" or "outlined",
+                    onClick = function()
+                        BM.state = BM.STATE.CHOOSE_SPELL
+                        BM.SelectSpell("spell", i)
+                    end,
+                    opts = {height = 24, fontSize = 10, disabled = not canCast},
+                })
+            end
+        end
+    end
+
+    -- 附赠区域: 有按钮时才显示
+    if #bonusButtons > 0 then
+        local bonusDot = c.hasBonusAction and "▲" or "△"
+        table.insert(zones, MakeActionZone(bonusButtons, bonusDot, C.BONUS_ON))
+        table.insert(zones, zoneDivider())
+    end
+
+    -- ====== ZONE 4: 结束回合 ======
+    table.insert(zones, UI.Panel {
+        justifyContent = "center",
+        alignItems = "center",
+        paddingHorizontal = 6,
+        children = {
+            ActionButton("结束回合", "结束当前角色的回合", "outlined",
+                function()
+                    local hasRemaining = c.hasAction or c.hasBonusAction
+                        or (c.movementLeft and c.movementLeft >= 1)
+                    if hasRemaining and not endTurnConfirming_ then
+                        endTurnConfirming_ = true
+                        BattleUI.ShowEndTurnConfirm()
+                        return
+                    end
+                    BM.SelectAction("endturn")
+                end,
+                {height = 32, fontSize = 11}),
+        },
+    })
+
+    ReplaceChildren(actionColumnsPanel_, zones)
+end
+
+-- ============================================================================
+-- 结束回合确认
+-- ============================================================================
+
+function BattleUI.ShowEndTurnConfirm()
+    local c = BM.currentCharacter
+    if not c then return end
+
+    local warnings = {}
+    if c.hasAction then table.insert(warnings, "行动") end
+    if c.hasBonusAction then table.insert(warnings, "附赠动作") end
+    if c.movementLeft and c.movementLeft >= 1 then table.insert(warnings, "移动力") end
+
+    -- 横向: [警告文字] | [确认] [取消]
+    ReplaceChildren(actionColumnsPanel_, {
+        UI.Label {
+            text = "仍有 " .. table.concat(warnings, "/") .. " 未使用，确定结束回合?",
+            fontSize = 11,
+            fontColor = C.GOLD,
+        },
+        ActionButton("确认结束", nil, "primary",
+            function() BM.SelectAction("endturn") end,
+            {height = 30, fontSize = 11}),
+        ActionButton("取消", nil, "text",
+            function()
+                endTurnConfirming_ = false
+                BattleUI.ShowActionMenu()
+            end,
+            {height = 30, fontSize = 10, fontColor = C.TEXT_MUTED}),
+    })
+end
+
+-- ============================================================================
+-- 通用动作子菜单 (通用▾ 展开)
+-- ============================================================================
+
+function BattleUI.ShowGeneralActions()
+    local c = BM.currentCharacter
+    if not c then return end
+
+    local items = {}
+    if c.hasAction then
+        table.insert(items, {
+            label = "疾走(+" .. c.speed .. "格)",
+            tip = "消耗行动, 获得等同于速度的额外移动力",
+            variant = "secondary",
+            onClick = function() BM.SelectAction("dash") end,
+        })
+        table.insert(items, {
+            label = "撤离",
+            tip = "本回合移动不引发借机攻击",
+            variant = "secondary",
+            onClick = function() BM.SelectAction("disengage") end,
+        })
+        table.insert(items, {
+            label = "回避",
+            tip = "攻击你有劣势, 敏捷豁免有优势 (持续到下回合)",
+            variant = "secondary",
+            onClick = function() BM.SelectAction("dodge") end,
+        })
+        table.insert(items, {
+            label = "协助",
+            tip = "选择5尺内目标:\n敌人→下一个盟友攻击获得优势\n盟友→下次属性检定获得优势",
+            variant = "secondary",
+            onClick = function() BM.SelectAction("help") end,
+        })
+        table.insert(items, {
+            label = "躲藏",
+            tip = "DC15 敏捷(隐匿)检定, 成功则隐身",
+            variant = "secondary",
+            onClick = function() BM.SelectAction("hide") end,
+        })
+    end
+
+    BattleUI.ShowPopup(items)
+end
+
+-- ============================================================================
+-- 法术施放模式 (法术▾ 展开 — 替换整个动作区域)
+-- ============================================================================
+
+function BattleUI.ShowSpellBar()
+    local c = BM.currentCharacter
+    if not c then return end
+
+    -- 隐藏操作栏, 显示法术栏
+    if bottomBar_ then bottomBar_:Hide() end
+    if spellBarPanel_ then spellBarPanel_:Show() end
+
     local columns = {}
 
-    -- ====== 基础动作栏 ======
-    local basicButtons = {}
-    local actions = BM.GetAvailableActions()
-    for _, action in ipairs(actions) do
-        -- 跳过 attack 和 spell, 直接展开到武器/法术栏
-        if action.id ~= "attack" and action.id ~= "spell" then
-            local label = action.id == "move" and ("移动(" .. math.floor(c.movementLeft) .. "格)")
-                or action.id == "dash" and ("疾跑(+" .. c.speed .. "格)")
-                or action.id == "endturn" and "结束回合"
-                or action.label
-            local variant = action.id == "endturn" and "outlined" or "secondary"
-            local tip = action.id == "move" and "消耗移动力移动到相邻格子"
-                or action.id == "dash" and "消耗行动, 获得额外移动力"
-                or action.id == "endturn" and "结束当前角色的回合"
-                or nil
-            table.insert(basicButtons, {
-                label = label, tip = tip, variant = variant,
-                onClick = function() BM.SelectAction(action.id) end,
-            })
+    -- 辅助: 构建一个法术列 (底部标签 + 上方竖条 ScrollView)
+    local function MakeSpellColumn(labelText, spellList)
+        local spellBtns = {}
+        for _, entry in ipairs(spellList) do
+            table.insert(spellBtns, ActionButton(
+                entry.label, entry.tip,
+                entry.enabled and "secondary" or "outlined",
+                entry.onClick,
+                {height = 24, fontSize = 9, disabled = not entry.enabled}
+            ))
         end
-    end
-    if #basicButtons > 0 then
-        table.insert(columns, MakeColumn("基础", C.TEXT_MUTED, basicButtons, 72))
+        return UI.Panel {
+            flexDirection = "column",
+            gap = 2,
+            alignItems = "center",
+            minWidth = 70,
+            backgroundColor = C.BG_MID,
+            borderRadius = 4,
+            padding = 3,
+            children = {
+                -- 法术列表 (向上)
+                UI.ScrollView {
+                    width = "100%",
+                    maxHeight = 150,
+                    flex = 1,
+                    flexShrink = 1,
+                    scrollX = false,
+                    scrollY = true,
+                    showScrollbar = true,
+                    children = {
+                        UI.Panel {
+                            flexDirection = "column",
+                            gap = 2,
+                            width = "100%",
+                            children = spellBtns,
+                        },
+                    },
+                },
+                -- 底部标签
+                UI.Label {
+                    text = labelText,
+                    fontSize = 9,
+                    fontColor = C.TEXT_DIM,
+                    textAlign = "center",
+                },
+            },
+        }
     end
 
-    -- ====== 武器栏 ======
-    if c.weapons and #c.weapons > 0 and c.hasAction then
-        local weaponButtons = {}
-        for i, weapon in ipairs(c.weapons) do
-            local label = weapon.name
-            local tip = weapon.damageCount .. "d" .. weapon.damageDice
-            if weapon.damageMod ~= 0 then
-                tip = tip .. string.format("%+d", weapon.damageMod)
-            end
-            tip = tip .. " " .. (weapon.damageType or "")
-            if weapon.range > 1 then
-                label = label .. "(" .. weapon.range .. "格)"
-                tip = tip .. ", 射程" .. weapon.range .. "格"
-            end
-            if weapon.properties then
-                tip = tip .. "\n特性: " .. weapon.properties
-            end
-            local enabled = not (weapon.ammo and weapon.ammo <= 0)
-            table.insert(weaponButtons, {
-                label = label, tip = tip,
-                variant = enabled and "secondary" or "outlined",
-                onClick = function()
-                    -- 通过 SetState 设置状态, 然后直接选择武器
-                    BM.state = BM.STATE.CHOOSE_WEAPON
-                    BM.SelectWeapon(i)
-                end,
-                opts = {height = 28, fontSize = 10, disabled = not enabled},
-            })
-        end
-        table.insert(columns, MakeColumn("武器", C.GOLD, weaponButtons, 80))
-    end
-
-    -- ====== 戏法栏 ======
-    if c.cantrips and #c.cantrips > 0 and c.hasAction then
-        local cantripButtons = {}
+    -- 戏法列
+    if c.cantrips and #c.cantrips > 0 then
+        local cantripList = {}
         for i, cantrip in ipairs(c.cantrips) do
             if cantrip.type ~= "utility" or cantrip.name == "小幻术" then
-                local label = cantrip.name
-                local tip = cantrip.effect or ""
+                local tip = (cantrip.effect or "") .. "\n[戏法]"
                 if cantrip.damageCount then
                     tip = cantrip.damageCount .. "d" .. cantrip.damageDice .. " " .. (cantrip.damageType or "") .. "\n" .. tip
                 end
-                if cantrip.range then
-                    tip = tip .. "\n射程: " .. cantrip.range .. "格"
-                end
-                table.insert(cantripButtons, {
-                    label = label, tip = tip, variant = "secondary",
+                if cantrip.range then tip = tip .. "\n射程: " .. cantrip.range .. "格" end
+                table.insert(cantripList, {
+                    label = cantrip.name,
+                    tip = tip,
+                    enabled = c.hasAction,
                     onClick = function()
                         BM.state = BM.STATE.CHOOSE_SPELL
                         BM.SelectSpell("cantrip", i)
@@ -1155,169 +1943,238 @@ function BattleUI.ShowActionMenu()
                 })
             end
         end
-        if #cantripButtons > 0 then
-            table.insert(columns, MakeColumn("戏法", {150, 200, 255, 255}, cantripButtons, 80))
+        if #cantripList > 0 then
+            table.insert(columns, MakeSpellColumn("戏法(无限)", cantripList))
         end
     end
 
-    -- ====== 各环级法术栏 ======
-    if c.spells and #c.spells > 0 and c.hasAction then
+    -- 各环级法术列
+    if c.spells and #c.spells > 0 then
         local spellsByLevel = {}
         for i, spell in ipairs(c.spells) do
-            if not spell.isReaction then
+            if not spell.isReaction and not spell.isBonusAction then
                 local lv = spell.level or 0
-                if not spellsByLevel[lv] then spellsByLevel[lv] = {} end
-                table.insert(spellsByLevel[lv], {spell = spell, index = i})
+                if lv > 0 then
+                    if not spellsByLevel[lv] then spellsByLevel[lv] = {} end
+                    table.insert(spellsByLevel[lv], {spell = spell, index = i})
+                end
             end
         end
-
         local levels = {}
-        for lv, _ in pairs(spellsByLevel) do
-            table.insert(levels, lv)
-        end
+        for lv, _ in pairs(spellsByLevel) do table.insert(levels, lv) end
         table.sort(levels)
 
-        for _, lv in ipairs(levels) do
-            local colTitle
-            local colColor = {180, 140, 255, 255}
-            if lv == 0 then
-                colTitle = "随意"
-            else
-                local slotInfo = ""
-                if c.spellSlots and c.spellSlots[lv] then
-                    slotInfo = " " .. c.spellSlots[lv].cur .. "/" .. c.spellSlots[lv].max
-                end
-                colTitle = lv .. "环" .. slotInfo
-            end
+        local levelNames = {"一", "二", "三", "四", "五", "六", "七", "八", "九"}
 
-            local spellButtons = {}
+        for _, lv in ipairs(levels) do
+            local spellList = {}
             for _, entry in ipairs(spellsByLevel[lv]) do
                 local spell = entry.spell
                 local idx = entry.index
-                local hasSlot = (lv == 0) or spell.atWill or DnD.HasSpellSlot(c, lv)
-
-                local label = spell.name
-                if spell.isBonusAction then label = label .. " [附赠]" end
-
+                local hasSlot = spell.atWill or DnD.HasSpellSlot(c, lv)
                 local tip = spell.effect or ""
                 if spell.damageCount then
                     tip = spell.damageCount .. "d" .. spell.damageDice .. " " .. (spell.damageType or "") .. "\n" .. tip
                 end
-                if spell.range then
-                    tip = tip .. "\n射程: " .. spell.range .. "格"
-                end
-                if spell.concentration then
-                    tip = tip .. "\n需要专注"
-                end
-
-                table.insert(spellButtons, {
-                    label = label, tip = tip,
-                    variant = hasSlot and "primary" or "outlined",
+                if spell.range then tip = tip .. "\n射程: " .. spell.range .. "格" end
+                if spell.concentration then tip = tip .. "\n需要专注" end
+                table.insert(spellList, {
+                    label = spell.name,
+                    tip = tip,
+                    enabled = hasSlot and c.hasAction,
                     onClick = function()
                         BM.state = BM.STATE.CHOOSE_SPELL
                         BM.SelectSpell("spell", idx)
                     end,
-                    opts = {height = 28, fontSize = 10, disabled = not hasSlot},
                 })
             end
-            table.insert(columns, MakeColumn(colTitle, colColor, spellButtons, 80))
+
+            -- 法术位计数
+            local slotStr = "?"
+            if c.spellSlots and c.spellSlots[lv] then
+                slotStr = c.spellSlots[lv].cur .. "/" .. c.spellSlots[lv].max
+            elseif c.pactSlots and lv == c.pactSlots.level then
+                slotStr = c.pactSlots.cur .. "/" .. c.pactSlots.max
+            end
+            local lvName = levelNames[lv] or tostring(lv)
+            table.insert(columns, MakeSpellColumn(lvName .. "环(" .. slotStr .. ")", spellList))
         end
     end
 
-    ReplaceChildren(actionColumnsPanel_, columns)
+    -- 契约位列 (如果有契约位且未在上方环级中显示)
+    if c.pactSlots then
+        local ps = c.pactSlots
+        local hasInLevels = false
+        if c.spells then
+            for _, spell in ipairs(c.spells) do
+                if spell.level == ps.level then hasInLevels = true; break end
+            end
+        end
+        if not hasInLevels then
+            -- 无对应法术时只显示信息
+            table.insert(columns, MakeSpellColumn(
+                "契约" .. ps.level .. "环(" .. ps.cur .. "/" .. ps.max .. ")", {}))
+        end
+    end
+
+    -- 返回按钮
+    table.insert(columns, UI.Panel {
+        justifyContent = "flex-end",
+        alignItems = "center",
+        paddingHorizontal = 4,
+        paddingBottom = 4,
+        children = {
+            ActionButton("返回", "返回战斗操作栏", "outlined",
+                function() BattleUI.ShowActionMenu() end,
+                {height = 28, fontSize = 10}),
+        },
+    })
+
+    ReplaceChildren(spellBarPanel_, columns)
+end
+
+-- ============================================================================
+-- 职业能力子菜单 (职业能力▾ 展开)
+-- ============================================================================
+
+function BattleUI.ShowFeatureActions()
+    local c = BM.currentCharacter
+    if not c then return end
+
+    local features = BM.GetActivatableFeatures()
+    local items = {}
+
+    for _, f in ipairs(features) do
+        local usesStr = ""
+        if f.uses ~= nil and f.maxUses ~= nil then
+            usesStr = " (" .. f.uses .. "/" .. f.maxUses .. ")"
+        end
+        local costStr = ""
+        if f.actionType == "bonus" then costStr = " [附赠]"
+        elseif f.actionType == "action" then costStr = " [行动]"
+        elseif f.actionType == "reaction" then costStr = " [反应]"
+        elseif f.actionType == "free" then costStr = " [免费]"
+        end
+        table.insert(items, {
+            label = f.name .. usesStr .. costStr,
+            tip = f.effect ~= "" and f.effect or f.name,
+            variant = f.canUse and "secondary" or "outlined",
+            onClick = function()
+                BM.UseFeature(f.index)
+                if BM.state == BM.STATE.SELECT_ACTION then
+                    BattleUI.ShowActionMenu()
+                end
+            end,
+            opts = {height = 28, fontSize = 10, disabled = not f.canUse},
+        })
+    end
+
+    if #items == 0 then
+        table.insert(items, {
+            label = "无可用能力",
+            variant = "outlined",
+            onClick = function() end,
+            opts = {height = 28, fontSize = 10, disabled = true},
+        })
+    end
+
+    BattleUI.ShowPopup(items)
 end
 
 -- ============================================================================
 -- 状态提示 (替换分栏内容为单条提示信息)
 -- ============================================================================
 
+--- 确保操作栏可见 (从法术栏等状态切换回来时需要)
+local function EnsureActionBarVisible()
+    if bottomBar_ then bottomBar_:Show() end
+    if spellBarPanel_ then spellBarPanel_:Hide() end
+end
+
 function BattleUI.ShowMoveHint()
+    EnsureActionBarVisible()
     ReplaceChildren(actionColumnsPanel_, {
         MakeHintColumn("点击蓝色格子移动", C.MOVE_ON, true),
     })
 end
 
 function BattleUI.ShowTargetHint()
+    EnsureActionBarVisible()
     local hint = "选择目标"
     local spell = BM.selectedSpell
     if spell then
-        if spell.type == "heal" or spell.type == "buff" then
-            hint = "选择友方目标"
+        if spell.teleportRange then
+            local distFt = spell.teleportRange * 5
+            hint = string.format("%s — 选择传送位置 (%dft内空格)", spell.name, distFt)
+        elseif spell.type == "heal" or spell.type == "buff" then
+            hint = spell.name .. " — 选择友方目标"
         elseif spell.type == "aoe_save" then
-            hint = "选择范围中心点"
+            local radiusFt = (spell.aoeRadius or 4) * 5
+            hint = string.format("%s — 选择落点 (%dft半径)", spell.name, radiusFt)
         else
-            hint = "选择敌方目标"
+            hint = spell.name .. " — 选择敌方目标"
         end
+    elseif BM.selectedWeapon then
+        hint = BM.selectedWeapon.name .. " — 选择攻击目标"
     end
     ReplaceChildren(actionColumnsPanel_, {
         MakeHintColumn(hint, C.GOLD, true),
     })
 end
 
+function BattleUI.ShowMultiTargetHint()
+    EnsureActionBarVisible()
+    local spell = BM.selectedSpell
+    local cur = #BM.selectedTargets
+    local max = BM.maxTargetCount
+    local spellName = spell and spell.name or "法术"
+
+    local isAlly = spell and (spell.type == "heal" or spell.type == "buff")
+    local teamHint = isAlly and "友方" or "敌方"
+
+    local hint = string.format("%s — 选择%s目标 (%d/%d)", spellName, teamHint, cur, max)
+
+    -- 横向: [提示文字] | [撤销] [取消]
+    local children = {
+        UI.Label { text = hint, fontSize = 12, fontColor = C.GOLD },
+    }
+    if cur > 0 then
+        table.insert(children, ActionButton("撤销上一个(右键)", nil, "text",
+            function() BM.UndoLastMultiTarget() end,
+            {height = 30, fontSize = 10, fontColor = C.TEXT_MUTED}))
+    end
+    table.insert(children, ActionButton("取消(ESC)", nil, "text",
+        function() BM.CancelAction() end,
+        {height = 30, fontSize = 10, fontColor = C.TEXT_MUTED}))
+
+    ReplaceChildren(actionColumnsPanel_, children)
+end
+
 function BattleUI.ShowAnimatingHint()
+    EnsureActionBarVisible()
     ReplaceChildren(actionColumnsPanel_, {
         MakeHintColumn("...", C.GOLD, false),
     })
 end
 
 function BattleUI.ShowEnemyThinking()
+    EnsureActionBarVisible()
     ReplaceChildren(actionColumnsPanel_, {
         MakeHintColumn(BM.currentCharacter.name .. " 思考中...", C.ENEMY_BG, false),
     })
 end
 
 function BattleUI.ShowViewingHint(character)
+    EnsureActionBarVisible()
     local isPlayer = (character.team == "player")
     local teamStr = isPlayer and "[友方]" or "[敌方]"
     local teamColor = isPlayer and {100, 220, 100, 255} or {255, 100, 100, 255}
 
-    -- 收集状态效果信息
-    local statusLines = {}
-    if character.statusEffects then
-        for name, effect in pairs(character.statusEffects) do
-            local src = effect.source and (" ← " .. effect.source) or ""
-            table.insert(statusLines, "  " .. name .. src)
-        end
-    end
-
+    -- 横向: [返回] | [队伍标记+角色名] | [HP/AC] | [状态效果...]
     local children = {}
-    table.insert(children, UI.Panel {
-        flexDirection = "row", gap = 2,
-        children = {
-            UI.Label { text = teamStr, fontSize = 12, fontColor = teamColor },
-            UI.Label {
-                text = character.name .. " 的状态",
-                fontSize = 12,
-                fontColor = {220, 220, 255, 255},
-            },
-        }
-    })
 
-    -- HP / AC
-    local hpRatio = character.currentHP / character.maxHP
-    local hpColor = hpRatio > 0.5 and {100, 255, 100, 255} or (hpRatio > 0.25 and {255, 200, 50, 255} or {255, 80, 80, 255})
-    table.insert(children, UI.Label {
-        text = string.format("HP: %d/%d  AC: %d", character.currentHP, character.maxHP, character.ac),
-        fontSize = 11, fontColor = hpColor,
-    })
-
-    -- 状态效果
-    if #statusLines > 0 then
-        table.insert(children, UI.Label {
-            text = "状态效果:", fontSize = 10, fontColor = C.TEXT_DIM,
-        })
-        for _, line in ipairs(statusLines) do
-            table.insert(children, UI.Label {
-                text = line, fontSize = 10, fontColor = {200, 180, 255, 255},
-            })
-        end
-    end
-
-    -- 返回提示
     table.insert(children, ActionButton(
-        "返回 " .. BM.currentCharacter.name,
-        "返回当前回合角色",
-        "text",
+        "← 返回 " .. BM.currentCharacter.name, nil, "text",
         function()
             viewingCharacter_ = nil
             BattleUI.RefreshCharInfo(BM.currentCharacter)
@@ -1326,17 +2183,34 @@ function BattleUI.ShowViewingHint(character)
             end
             BattleUI.OnStateChange(BM.state)
         end,
-        {height = 28, fontSize = 10, fontColor = C.GOLD}
+        {height = 30, fontSize = 10, fontColor = C.GOLD}
     ))
 
-    ReplaceChildren(actionColumnsPanel_, {
-        UI.Panel {
-            flexDirection = "column",
-            gap = 4,
-            padding = 8,
-            children = children,
-        }
+    table.insert(children, UI.Panel { width = 1, height = 28, backgroundColor = C.BORDER })
+
+    table.insert(children, UI.Label { text = teamStr, fontSize = 12, fontColor = teamColor })
+    table.insert(children, UI.Label {
+        text = character.name,
+        fontSize = 12, fontColor = {220, 220, 255, 255},
     })
+
+    local hpRatio = character.currentHP / character.maxHP
+    local hpColor = hpRatio > 0.5 and {100, 255, 100, 255} or (hpRatio > 0.25 and {255, 200, 50, 255} or {255, 80, 80, 255})
+    table.insert(children, UI.Label {
+        text = string.format("HP:%d/%d AC:%d", character.currentHP, character.maxHP, character.ac),
+        fontSize = 11, fontColor = hpColor,
+    })
+
+    -- 状态效果
+    if character.statusEffects then
+        for name, effect in pairs(character.statusEffects) do
+            table.insert(children, UI.Label {
+                text = name, fontSize = 10, fontColor = {200, 180, 255, 255},
+            })
+        end
+    end
+
+    ReplaceChildren(actionColumnsPanel_, children)
 end
 
 -- ============================================================================
@@ -1358,11 +2232,20 @@ end
 -- ============================================================================
 
 function BattleUI.ShowSpellLevelMenu(data)
+    EnsureActionBarVisible()
     local spell = data.spell
     local levels = data.availableLevels
     local c = BM.currentCharacter
 
-    local buttons = {}
+    -- 横向: [法术名 — 选择环数] | [3环(2位)] [4环(1位)] ... | [返回]
+    local children = {}
+
+    table.insert(children, UI.Label {
+        text = spell.name .. " — 选择环数",
+        fontSize = 12, fontColor = C.GOLD, marginRight = 4,
+    })
+    table.insert(children, UI.Panel { width = 1, height = 28, backgroundColor = C.BORDER })
+
     for _, lv in ipairs(levels) do
         local slotInfo = ""
         if c.spellSlots and c.spellSlots[lv] then
@@ -1370,22 +2253,20 @@ function BattleUI.ShowSpellLevelMenu(data)
         elseif c.pactSlots and lv == c.pactSlots.level then
             slotInfo = "(契约" .. c.pactSlots.cur .. "位)"
         end
-        local label = lv .. "环 " .. slotInfo
-        table.insert(buttons, {
-            label = label, variant = "primary",
-            onClick = function() BM.SelectSpellLevel(lv) end,
-            opts = {height = 30, fontSize = 11},
-        })
+        table.insert(children, ActionButton(
+            lv .. "环 " .. slotInfo, nil, "primary",
+            function() BM.SelectSpellLevel(lv) end,
+            {height = 30, fontSize = 11}
+        ))
     end
-    table.insert(buttons, {
-        label = "返回", variant = "text",
-        onClick = function() BM.CancelAction() end,
-        opts = {height = 24, fontSize = 9, fontColor = C.TEXT_MUTED},
-    })
 
-    ReplaceChildren(actionColumnsPanel_, {
-        MakeColumn(spell.name .. " — 选择环数", C.GOLD, buttons, 120),
-    })
+    table.insert(children, ActionButton(
+        "返回", nil, "text",
+        function() BM.CancelAction() end,
+        {height = 30, fontSize = 10, fontColor = C.TEXT_MUTED}
+    ))
+
+    ReplaceChildren(actionColumnsPanel_, children)
 end
 
 -- ============================================================================
@@ -1393,9 +2274,143 @@ end
 -- ============================================================================
 
 function BattleUI.ShowResult(text, color)
+    EnsureActionBarVisible()
+    local children = {}
+
+    -- 标题
+    table.insert(children, UI.Label {
+        text = text,
+        fontSize = 32,
+        fontColor = color,
+        marginBottom = 8,
+    })
+
+    -- 分割线
+    table.insert(children, UI.Panel {
+        width = "100%", height = 1,
+        backgroundColor = C.BORDER,
+        marginVertical = 4,
+    })
+
+    -- === 计算真实战斗数据 ===
+
+    -- 1) 统计击杀敌人的总 XP
+    local totalXP = 0
+    for _, c in ipairs(BM.characters) do
+        if c.team == "enemy" and not c.alive then
+            totalXP = totalXP + DnD.GetXPFromCR(c.cr or 0)
+        end
+    end
+
+    -- 2) 统计存活玩家数量，平分 XP
+    local playerCount = 0
+    for _, c in ipairs(BM.characters) do
+        if c.team == "player" then
+            playerCount = playerCount + 1
+        end
+    end
+    local xpPerPlayer = playerCount > 0 and math.floor(totalXP / playerCount) or 0
+
+    -- 3) 金币奖励: 基于总 CR 值的简化公式
+    local totalGP = 0
+    for _, c in ipairs(BM.characters) do
+        if c.team == "enemy" and not c.alive then
+            local cr = c.cr or 0
+            totalGP = totalGP + math.floor(DnD.GetXPFromCR(cr) * 0.1)
+        end
+    end
+
+    -- 经验值/金币
+    table.insert(children, UI.Label {
+        text = string.format("获得经验值: %d XP (每人 %d)", totalXP, xpPerPlayer),
+        fontSize = 14,
+        fontColor = C.TEXT,
+    })
+    table.insert(children, UI.Label {
+        text = string.format("获得金币: %d GP", totalGP),
+        fontSize = 14,
+        fontColor = C.GOLD,
+    })
+
+    -- 角色经验进度
+    table.insert(children, UI.Panel {
+        width = "100%", height = 1,
+        backgroundColor = C.BORDER,
+        marginVertical = 4,
+    })
+    table.insert(children, UI.Label {
+        text = "角色经验:",
+        fontSize = 12,
+        fontColor = C.TEXT_DIM,
+        marginBottom = 2,
+    })
+
+    for _, c in ipairs(BM.characters) do
+        if c.team == "player" then
+            local lvl = c.level or 1
+            local xpThisLevel, xpPrevLevel = DnD.GetLevelXPThresholds(lvl)
+            -- 当前角色的累积 XP: 取等级起点 + 本次获得
+            local baseXP = c.xp or xpPrevLevel
+            local newXP = baseXP + xpPerPlayer
+            -- 检测升级
+            local lvlUp = newXP >= xpThisLevel and xpThisLevel > xpPrevLevel
+            -- 进度条: 显示当前等级区间内的进度
+            local levelRange = xpThisLevel - xpPrevLevel
+            local gained = newXP - xpPrevLevel
+            local barRatio = levelRange > 0 and math.min(gained / levelRange, 1.0) or 1.0
+
+            local progressText = string.format(
+                "%s  Lv%d  %d/%d XP (+%d)",
+                c.name, lvl, newXP, xpThisLevel, xpPerPlayer
+            )
+            if lvlUp then
+                progressText = progressText .. "  ↑升级!"
+            end
+
+            table.insert(children, UI.Panel {
+                flexDirection = "column",
+                gap = 2,
+                width = "100%",
+                marginBottom = 2,
+                children = {
+                    UI.Label {
+                        text = progressText,
+                        fontSize = 11,
+                        fontColor = lvlUp and C.GOLD or C.TEXT,
+                    },
+                    UI.ProgressBar {
+                        value = barRatio,
+                        variant = "primary",
+                        height = 6,
+                        width = "100%",
+                    },
+                },
+            })
+        end
+    end
+
+    -- 继续按钮
+    table.insert(children, UI.Panel {
+        width = "100%", height = 1,
+        backgroundColor = C.BORDER,
+        marginVertical = 4,
+    })
+    table.insert(children, UI.Button {
+        text = "继续",
+        variant = "primary",
+        width = 180,
+        height = 40,
+        fontSize = 15,
+        onClick = function(self)
+            local ok, SM = pcall(require, "screens.ScreenManager")
+            if ok and SM then
+                SM.switchTo("Hub")
+            end
+        end,
+    })
+
+    ReplaceChildren(resultContentPanel_, children)
     resultOverlay_:Show()
-    resultTextLabel_:SetText(text)
-    resultTextLabel_:SetFontColor(color)
 end
 
 -- ============================================================================
@@ -1404,6 +2419,7 @@ end
 
 ---AWAITING_REACTION 状态下的行动栏提示
 function BattleUI.ShowAwaitingReaction()
+    EnsureActionBarVisible()
     ReplaceChildren(actionColumnsPanel_, {
         MakeHintColumn("法术反制进行中...", {200, 160, 255, 255}, false),
     })
@@ -1670,6 +2686,9 @@ function BattleUI.ShutdownBattle()
     uiRoot_ = nil
     logEntries_ = {}
     viewingCharacter_ = nil
+    menuBtn_ = nil
+    menuPanel_ = nil
+    menuVisible_ = false
     -- 清理 BM 回调
     BM.onStateChange = nil
     BM.onCombatLog = nil

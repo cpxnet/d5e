@@ -308,6 +308,9 @@ feats["great_weapon_master"] = {
     type = "general",
     level = 4,
     abilityBonus = { STR = 1 },
+    effects = {
+        { type = "passive", tag = "great_weapon_master" },
+    },
     description = "力量+1（上限20）。使用重型武器以攻击动作的一部分命中时，该攻击额外造成等同于熟练加值的伤害。用近战武器打出重击或将生物HP降至0时，可以附赠动作用同一武器发动额外攻击。",
 }
 

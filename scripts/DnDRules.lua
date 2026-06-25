@@ -1,6 +1,7 @@
 -- ============================================================================
--- DnDRules.lua — DnD 5e 核心规则引擎 (Level 9 鬼婆集会版)
--- 纯数据 + 纯逻辑，不依赖任何引擎 API
+-- DnDRules.lua — DnD 5e 核心规则查询层
+-- 纯骰子、纯公式、纯查询、常量表
+-- 不依赖任何引擎 API，供新框架各 Step/Command 调用
 -- ============================================================================
 
 local DnD = {}
@@ -167,41 +168,24 @@ function DnD.GetAvailableSlotLevels(character, minLevel)
     return levels
 end
 
--- ============================================================================
--- 集会法术位 (共享池)
--- ============================================================================
 
----创建集会共享法术位
----@return table
-function DnD.CreateCovenSlots()
-    return {
-        [3] = { cur = 3, max = 3 },  -- 3环: 法术反制, 闪电箭, 降咒
-        [4] = { cur = 3, max = 3 },  -- 4环: 变形术, 幻影杀手
-        [5] = { cur = 3, max = 3 },  -- 5环: 邪眼术, 占卜术
-    }
-end
-
----消耗集会法术位
----@param covenSlots table
----@param level number
----@return boolean
-function DnD.ConsumeCovenSlot(covenSlots, level)
-    if covenSlots and covenSlots[level] and covenSlots[level].cur > 0 then
-        covenSlots[level].cur = covenSlots[level].cur - 1
-        return true
-    end
-    return false
-end
 
 -- ============================================================================
 -- 先攻检定
 -- ============================================================================
 
----投先攻骰
+---先攻检定
+---PHB5R: 被突袭的参战者先攻掷骰具有劣势
 ---@param character table
+---@param surprised boolean|nil 是否被突袭
 ---@return number initiative, number roll
-function DnD.RollInitiative(character)
-    local roll = DnD.Roll(20)
+function DnD.RollInitiative(character, surprised)
+    local roll
+    if surprised then
+        roll = DnD.RollDisadvantage(20)
+    else
+        roll = DnD.Roll(20)
+    end
     character.initiative = roll + character.dexMod
     return character.initiative, roll
 end
@@ -210,308 +194,70 @@ end
 -- 回合管理
 -- ============================================================================
 
----回合开始，重置行动资源
+---获取角色每次攻击动作可进行的武器攻击次数
+---PHB5R: Extra Attack 特性允许使用攻击动作时进行多次武器攻击
 ---@param character table
-function DnD.StartTurn(character)
-    character.hasAction = true
-    character.hasBonusAction = true
-    character.hasReaction = true
-    character.movementLeft = character.speed
+---@return number
+function DnD.GetAttacksPerAction(character)
+    -- 新角色构建系统: passiveTags["extra_attack"].attacksPerAction
+    if character.passiveTags and character.passiveTags["extra_attack"] then
+        return character.passiveTags["extra_attack"].attacksPerAction or 2
+    end
+    -- 老角色数据: features 数组中 type == "extra_attack"
+    if character.features then
+        for _, f in ipairs(character.features) do
+            if f.type == "extra_attack" then
+                return f.attacksPerAction or 2
+            end
+        end
+    end
+    return 1
 end
 
 -- ============================================================================
--- 攻击检定
+-- 附赠动作来源检查 (PHB5R: 附赠动作非默认资源)
 -- ============================================================================
 
----武器攻击检定
----@param attacker table
----@param weapon table
----@param targetAC number
----@param advantage boolean|nil 优势
----@param disadvantage boolean|nil 劣势
----@return table
-function DnD.AttackRoll(attacker, weapon, targetAC, advantage, disadvantage)
-    local natural
-    local advStr = ""
-
-    -- 优势/劣势互相抵消
-    if advantage and disadvantage then
-        advantage = false
-        disadvantage = false
+---检查角色是否拥有附赠动作来源
+---PHB5R: "You can take a Bonus Action only when a special ability, a spell,
+---or another feature of the game states that you can do something as a Bonus Action."
+---@param character table
+---@return boolean
+function DnD.HasBonusActionSource(character)
+    -- 来源1: 角色特性显式声明的附赠动作来源
+    -- (由角色构建系统填充，如灵巧动作、再振旗鼓、战争祭司等)
+    if character.bonusActionSources and #character.bonusActionSources > 0 then
+        return true
     end
-
-    if advantage then
-        local r1, r2
-        natural, r1, r2 = DnD.RollAdvantage(20)
-        advStr = string.format("(优势:%d,%d取%d)", r1, r2, natural)
-    elseif disadvantage then
-        local r1, r2
-        natural, r1, r2 = DnD.RollDisadvantage(20)
-        advStr = string.format("(劣势:%d,%d取%d)", r1, r2, natural)
-    else
-        natural = DnD.Roll(20)
-    end
-
-    local total = natural + weapon.attackMod
-    local critical = (natural == 20)
-    local fumble = (natural == 1)
-
-    -- 特殊: 邪术师诅咒扩展暴击范围
-    if attacker.hexCursedTarget and attacker.hexCurseCritRange then
-        critical = critical or (natural >= attacker.hexCurseCritRange)
-    end
-
-    local hit = (not fumble) and (critical or total >= targetAC)
-
-    local result = {
-        hit = hit,
-        critical = critical,
-        fumble = fumble,
-        natural = natural,
-        total = total,
-        damage = 0,
-        damageType = weapon.damageType,
-        log = "",
-    }
-
-    if hit then
-        local diceCount = weapon.damageCount
-        if critical then diceCount = diceCount * 2 end
-        local dmg = 0
-        for i = 1, diceCount do
-            dmg = dmg + DnD.Roll(weapon.damageDice)
-        end
-        dmg = dmg + weapon.damageMod
-        -- 邪术师诅咒额外伤害
-        if attacker.hexCursedTarget and attacker.hexCurseBonusDamage then
-            dmg = dmg + attacker.hexCurseBonusDamage
-        end
-        if dmg < 1 then dmg = 1 end
-        result.damage = dmg
-
-        if critical then
-            result.log = string.format("%s 用 %s 攻击! %sd20=%d 重击! 造成 %d 点%s伤害",
-                attacker.name, weapon.name, advStr, natural, dmg, weapon.damageType)
-        else
-            result.log = string.format("%s 用 %s 攻击! %sd20=%d+%d=%d vs AC%d 命中! 造成 %d 点%s伤害",
-                attacker.name, weapon.name, advStr, natural, weapon.attackMod, total, targetAC, dmg, weapon.damageType)
-        end
-    else
-        if fumble then
-            result.log = string.format("%s 用 %s 攻击! %sd20=1 大失败!",
-                attacker.name, weapon.name, advStr)
-        else
-            result.log = string.format("%s 用 %s 攻击! %sd20=%d+%d=%d vs AC%d 未命中",
-                attacker.name, weapon.name, advStr, natural, weapon.attackMod, total, targetAC)
+    -- 来源2: 法术列表中有 isBonusAction 法术 (如治疗之语、迷踪步)
+    if character.spells then
+        for _, s in ipairs(character.spells) do
+            if s.isBonusAction then return true end
         end
     end
-
-    return result
-end
-
--- ============================================================================
--- 法术施放
--- ============================================================================
-
----施放法术 (通用)
----@param caster table
----@param spell table
----@param target table 主目标
----@param castLevel number|nil 施法等级(升环用)
----@return table
-function DnD.CastSpell(caster, spell, target, castLevel)
-    castLevel = castLevel or spell.level or 0
-    local result = {
-        hit = false,
-        damage = 0,
-        damageType = spell.damageType or "",
-        log = "",
-        spellName = spell.name,
-        castLevel = castLevel,
-    }
-
-    if spell.type == "melee_touch" or spell.type == "ranged_attack" then
-        -- 法术攻击检定
-        local natural = DnD.Roll(20)
-        local attackMod = spell.attackMod or (caster.spellAttackMod or 0)
-        local total = natural + attackMod
-        local critical = (natural == 20)
-        local fumble = (natural == 1)
-        local hit = (not fumble) and (critical or total >= target.ac)
-
-        result.hit = hit
-        result.critical = critical
-
-        if hit then
-            local diceCount = spell.damageCount or 0
-            -- 升环额外骰子
-            if spell.upcastDice and castLevel > (spell.level or 0) then
-                diceCount = diceCount + (castLevel - spell.level) * spell.upcastDice
-            end
-            if critical then diceCount = diceCount * 2 end
-            local dmg = 0
-            for i = 1, diceCount do
-                dmg = dmg + DnD.Roll(spell.damageDice or 6)
-            end
-            dmg = dmg + (spell.damageMod or 0)
-            if dmg < 1 then dmg = 1 end
-            result.damage = dmg
-
-            local critStr = critical and " 重击!" or ""
-            result.log = string.format("%s 施放 %s! d20=%d+%d=%d vs AC%d 命中!%s 造成 %d 点%s伤害",
-                caster.name, spell.name, natural, attackMod, total, target.ac, critStr, dmg, spell.damageType)
-        else
-            result.log = string.format("%s 施放 %s! d20=%d+%d=%d vs AC%d 未命中",
-                caster.name, spell.name, natural, attackMod, total, target.ac)
-        end
-
-    elseif spell.type == "save" then
-        -- 豁免型法术
-        local dc = spell.saveDC or caster.spellSaveDC or 13
-        local hasMagicResistance = target.magicResistance or false
-        local saveResult = DnD.SavingThrow(target, spell.saveType, dc, hasMagicResistance)
-
-        if saveResult.success then
-            -- 半伤法术 (如火球)
-            if spell.halfOnSave then
-                local dmg = DnD.RollSpellDamage(spell, castLevel)
-                dmg = math.floor(dmg / 2)
-                if dmg < 1 then dmg = 1 end
-                result.hit = true
-                result.damage = dmg
-                local mrStr = hasMagicResistance and "(魔法抗性:优势)" or ""
-                result.log = string.format("%s 施放 %s! %s 进行%s豁免%s: d20=%d+%d=%d vs DC%d 成功! 半伤 %d 点%s伤害",
-                    caster.name, spell.name, target.name,
-                    DnD.SaveTypeName(spell.saveType), mrStr,
-                    saveResult.natural, saveResult.modifier, saveResult.total, dc,
-                    dmg, spell.damageType)
-            else
-                result.hit = false
-                result.damage = 0
-                local mrStr = hasMagicResistance and "(魔法抗性:优势)" or ""
-                result.log = string.format("%s 施放 %s! %s 进行%s豁免%s: d20=%d+%d=%d vs DC%d 成功! 无效果",
-                    caster.name, spell.name, target.name,
-                    DnD.SaveTypeName(spell.saveType), mrStr,
-                    saveResult.natural, saveResult.modifier, saveResult.total, dc)
-            end
-        else
-            local dmg = DnD.RollSpellDamage(spell, castLevel)
-            if dmg < 1 and spell.damageCount then dmg = 1 end
-            result.hit = true
-            result.damage = dmg
-            local mrStr = hasMagicResistance and "(魔法抗性:优势)" or ""
-            result.log = string.format("%s 施放 %s! %s 进行%s豁免%s: d20=%d+%d=%d vs DC%d 失败! 造成 %d 点%s伤害",
-                caster.name, spell.name, target.name,
-                DnD.SaveTypeName(spell.saveType), mrStr,
-                saveResult.natural, saveResult.modifier, saveResult.total, dc,
-                dmg, spell.damageType)
-        end
-
-    elseif spell.type == "auto_hit" then
-        -- 自动命中 (魔法飞弹)
-        local missiles = spell.missiles or 3
-        -- 升环额外飞弹
-        if spell.upcastMissiles and castLevel > (spell.level or 1) then
-            missiles = missiles + (castLevel - spell.level) * spell.upcastMissiles
-        end
-        local totalDmg = 0
-        local details = {}
-        for i = 1, missiles do
-            local d = DnD.Roll(spell.damageDice) + (spell.damageMod or 1)
-            totalDmg = totalDmg + d
-            details[i] = d
-        end
-        result.hit = true
-        result.damage = totalDmg
-        result.missiles = missiles
-        result.log = string.format("%s 施放 %s! %d颗飞弹命中 %s! (%s) 共 %d 点%s伤害",
-            caster.name, spell.name, missiles, target.name,
-            table.concat(details, "+"), totalDmg, spell.damageType)
-
-    elseif spell.type == "buff" or spell.type == "heal" or spell.type == "utility" then
-        -- 增益/治疗/工具法术
-        result.hit = true
-        result.damage = 0
-        if spell.healDice then
-            local heal = 0
-            for i = 1, (spell.healCount or 1) do
-                heal = heal + DnD.Roll(spell.healDice)
-            end
-            heal = heal + (spell.healMod or 0)
-            result.healAmount = heal
-            result.log = string.format("%s 施放 %s! %s 恢复 %d 点生命值",
-                caster.name, spell.name, target.name, heal)
-        else
-            result.log = string.format("%s 施放 %s 于 %s!",
-                caster.name, spell.name, target.name)
-        end
-
-    elseif spell.type == "multi_attack" then
-        -- 多射线 (如焦灼射线、魔能爆)
-        local beams = spell.beams or 2
-        if spell.upcastBeams and castLevel > (spell.level or 0) then
-            beams = beams + (castLevel - (spell.level or 0)) * spell.upcastBeams
-        end
-        local totalDmg = 0
-        local hitCount = 0
-        local logs = {}
-        local attackMod = spell.attackMod or (caster.spellAttackMod or 0)
-        for i = 1, beams do
-            local natural = DnD.Roll(20)
-            local total = natural + attackMod
-            local critical = (natural == 20)
-            local fumble = (natural == 1)
-            local hit = (not fumble) and (critical or total >= target.ac)
-            if hit then
-                hitCount = hitCount + 1
-                local diceCount = spell.damageCount or 1
-                if critical then diceCount = diceCount * 2 end
-                local dmg = 0
-                for j = 1, diceCount do
-                    dmg = dmg + DnD.Roll(spell.damageDice)
-                end
-                dmg = dmg + (spell.damageMod or 0)
-                -- 额外伤害 (如Hex)
-                if spell.bonusDamagePerHit then
-                    dmg = dmg + DnD.Roll(spell.bonusDamagePerHit)
-                end
-                if dmg < 1 then dmg = 1 end
-                totalDmg = totalDmg + dmg
-                table.insert(logs, string.format("d20=%d %s %d伤害", natural, critical and "暴击!" or "命中", dmg))
-            else
-                table.insert(logs, string.format("d20=%d 未命中", natural))
-            end
-        end
-        result.hit = hitCount > 0
-        result.damage = totalDmg
-        result.hitCount = hitCount
-        result.beams = beams
-        result.log = string.format("%s 施放 %s (%d束)! %d命中 → 共 %d 点%s伤害 [%s]",
-            caster.name, spell.name, beams, hitCount, totalDmg, spell.damageType or "",
-            table.concat(logs, ", "))
-
-    elseif spell.type == "aoe_save" then
-        -- AoE 豁免 (火球等, 单目标简化版本 - BM 中循环处理多目标)
-        local dc = spell.saveDC or caster.spellSaveDC or 13
-        local hasMR = target.magicResistance or false
-        local saveResult = DnD.SavingThrow(target, spell.saveType, dc, hasMR)
-        local dmg = DnD.RollSpellDamage(spell, castLevel)
-        if saveResult.success then
-            dmg = math.floor(dmg / 2)
-        end
-        if dmg < 1 then dmg = 1 end
-        result.hit = true
-        result.damage = dmg
-        result.saved = saveResult.success
-        local mrStr = hasMR and "(魔法抗性)" or ""
-        result.log = string.format("%s 施放 %s! %s %s豁免%s: %s → %d 点%s伤害",
-            caster.name, spell.name, target.name,
-            DnD.SaveTypeName(spell.saveType), mrStr,
-            saveResult.success and "成功(半伤)" or "失败",
-            dmg, spell.damageType)
+    -- 来源3: 双持战斗 (Two-Weapon Fighting)
+    -- 条件: 双手各持一把轻型武器，OR 有双持客专长(dual_wielder，可用单手近战武器)
+    -- UrhoX扩展: finesse武器也视为符合条件（如细剑，轻盈灵活，适合双持）
+    local isDualWielder = character.passiveTags and character.passiveTags["dual_wielder"]
+    local function qualifiesForTWF(w)
+        return w and (w.light or w.finesse or isDualWielder)
     end
-
-    return result
+    -- 路径A: weaponSets — 主手 + offHandWeapon 各自符合条件
+    if character.offHandWeapon then
+        local mainWeapon = character.weapons and character.weapons[1]
+        if qualifiesForTWF(character.offHandWeapon) and qualifiesForTWF(mainWeapon) then
+            return true
+        end
+    end
+    -- 路径B: 旧 weapons 数组（至少2把符合条件的武器）
+    if character.weapons and #character.weapons >= 2 then
+        local qualifyCount = 0
+        for _, w in ipairs(character.weapons) do
+            if qualifiesForTWF(w) then qualifyCount = qualifyCount + 1 end
+        end
+        if qualifyCount >= 2 then return true end
+    end
+    return false
 end
 
 ---计算法术伤害 (含升环)
@@ -549,8 +295,10 @@ function DnD.SavingThrow(target, saveType, dc, magicResistance)
     if target.saveProficiencies and target.saveProficiencies[saveType] then
         modifier = modifier + (target.proficiencyBonus or 0)
     end
+    -- 闪避: 对敏捷豁免具有优势
+    local dodgeAdvantage = (saveType == "dex" and target.isDodging)
     local natural
-    if magicResistance then
+    if magicResistance or dodgeAdvantage then
         natural = DnD.RollAdvantage(20)
     else
         natural = DnD.Roll(20)
@@ -599,54 +347,6 @@ function DnD.SaveTypeName(saveType)
 end
 
 -- ============================================================================
--- 伤害应用
--- ============================================================================
-
----对目标造成伤害
----@param target table
----@param damage number
----@return boolean dead
-function DnD.ApplyDamage(target, damage)
-    -- 奥术结界先吸收
-    if target.arcaneWard and target.arcaneWard > 0 then
-        if damage <= target.arcaneWard then
-            target.arcaneWard = target.arcaneWard - damage
-            return false
-        else
-            damage = damage - target.arcaneWard
-            target.arcaneWard = 0
-        end
-    end
-    -- 临时生命值
-    if target.tempHP and target.tempHP > 0 then
-        if damage <= target.tempHP then
-            target.tempHP = target.tempHP - damage
-            return false
-        else
-            damage = damage - target.tempHP
-            target.tempHP = 0
-        end
-    end
-    target.currentHP = target.currentHP - damage
-    if target.currentHP <= 0 then
-        target.currentHP = 0
-        target.alive = false
-        return true
-    end
-    return false
-end
-
----治疗
----@param target table
----@param amount number
----@return number actualHeal
-function DnD.Heal(target, amount)
-    local oldHP = target.currentHP
-    target.currentHP = math.min(target.maxHP, target.currentHP + amount)
-    return target.currentHP - oldHP
-end
-
--- ============================================================================
 -- 距离计算
 -- ============================================================================
 
@@ -657,7 +357,9 @@ end
 ---@param z2 number
 ---@return number
 function DnD.GridDistance(x1, z1, x2, z2)
-    return math.max(math.abs(x1 - x2), math.abs(z1 - z2))
+    local dx = x1 - x2
+    local dz = z1 - z2
+    return math.sqrt(dx * dx + dz * dz)
 end
 
 ---欧几里得距离
@@ -688,67 +390,8 @@ function DnD.IsInRange(range, distance, rangeMax)
 end
 
 -- ============================================================================
--- 集会纽带检测
--- ============================================================================
-
----检查鬼婆集会是否成立
----@param hags table[] 鬼婆列表
----@param maxDist number 最大距离(格), 默认6(30ft)
----@return boolean covenActive
-function DnD.CheckCovenBond(hags, maxDist)
-    maxDist = maxDist or 6
-    local aliveHags = {}
-    for _, h in ipairs(hags) do
-        if h.alive then
-            table.insert(aliveHags, h)
-        end
-    end
-    if #aliveHags < 3 then return false end
-    -- 每个鬼婆必须至少与另一个在距离内
-    for _, h1 in ipairs(aliveHags) do
-        local nearAny = false
-        for _, h2 in ipairs(aliveHags) do
-            if h1 ~= h2 then
-                local dist = DnD.GridDistance(h1.gridX, h1.gridZ, h2.gridX, h2.gridZ)
-                if dist <= maxDist then
-                    nearAny = true
-                    break
-                end
-            end
-        end
-        if not nearAny then return false end
-    end
-    return true
-end
-
--- ============================================================================
 -- 法术反制相关
 -- ============================================================================
-
----法术反制能力检定
----@param counterspeller table 反制者
----@param counterLevel number 法术反制施放环数
----@param targetSpellLevel number 被反制法术的环数
----@return boolean success, string log
-function DnD.CounterspellCheck(counterspeller, counterLevel, targetSpellLevel)
-    if counterLevel >= targetSpellLevel then
-        return true, string.format("%s 用 %d 环法术反制自动反制 %d 环法术!",
-            counterspeller.name, counterLevel, targetSpellLevel)
-    end
-    -- 能力检定 DC = 10 + 目标法术环数
-    local dc = 10 + targetSpellLevel
-    local ability = counterspeller.spellcastingAbility or "int"
-    local success, total, natural = DnD.AbilityCheck(counterspeller, ability, dc)
-    if success then
-        return true, string.format("%s 用 %d 环法术反制! 检定 d20=%d+%d=%d vs DC%d 成功!",
-            counterspeller.name, counterLevel, natural,
-            counterspeller[ability .. "Mod"] or 0, total, dc)
-    else
-        return false, string.format("%s 用 %d 环法术反制! 检定 d20=%d+%d=%d vs DC%d 失败!",
-            counterspeller.name, counterLevel, natural,
-            counterspeller[ability .. "Mod"] or 0, total, dc)
-    end
-end
 
 ---检查角色是否有法术反制可用
 ---@param character table
@@ -776,6 +419,171 @@ function DnD.HasCounterspell(character)
         end
     end
     return false
+end
+
+-- ============================================================================
+-- 武器精通系统 (PHB5R: Weapon Mastery)
+-- ============================================================================
+
+---精通属性名称映射
+DnD.MasteryNames = {
+    cleave  = "顺劈",
+    graze   = "划伤",
+    nick    = "迅切",
+    push    = "推离",
+    sap     = "削弱",
+    slow    = "缓速",
+    topple  = "失衡",
+    vex     = "侵扰",
+}
+
+---检查角色是否掌握了指定武器的精通属性
+---@param attacker table
+---@param weapon table
+---@return boolean
+function DnD.HasWeaponMastery(attacker, weapon)
+    if not weapon.mastery then return false end
+    -- 新角色构建系统: weaponMasteries = { "longsword", "rapier" } 或 { ["longsword"]=true }
+    if attacker.weaponMasteries then
+        if type(attacker.weaponMasteries) == "table" then
+            -- 数组格式
+            for _, wid in ipairs(attacker.weaponMasteries) do
+                if wid == weapon.id then return true end
+            end
+            -- 字典格式
+            if attacker.weaponMasteries[weapon.id] then return true end
+        end
+    end
+    -- 老角色数据: passiveTags["weapon_mastery"] 包含 masteredWeapons
+    if attacker.passiveTags and attacker.passiveTags["weapon_mastery"] then
+        local wm = attacker.passiveTags["weapon_mastery"]
+        if wm.masteredWeapons then
+            for _, wid in ipairs(wm.masteredWeapons) do
+                if wid == weapon.id then return true end
+            end
+        end
+    end
+    return false
+end
+
+-- ============================================================================
+-- 双持攻击 (Two-Weapon Fighting, PHB5R)
+-- ============================================================================
+
+---获取角色可用的双持副手武器列表
+---PHB5R: "使用轻型武器攻击后，可用附赠动作使用另一把不同的轻型武器攻击"
+---支持 weaponSets 路径 (c.offHandWeapon) 和旧 weapons 数组路径
+---@param character table
+---@return table offhandWeapons 可用副手武器列表
+function DnD.GetOffhandWeapons(character)
+    if not character.usedLightWeaponThisTurn then return {} end
+
+    local usedWeapon = character.usedLightWeaponThisTurn
+
+    -- 路径1: weaponSets — 副手武器直接来自 offHandWeapon 字段
+    -- offHandWeapon 本身就是副手槽，无需再比较名称（两把同名武器如细剑+细剑也应支持）
+    if character.offHandWeapon then
+        local w = character.offHandWeapon
+        local isDualWielder1 = character.passiveTags and character.passiveTags["dual_wielder"]
+        -- 副手武器须符合双持条件: 轻型 OR finesse OR 双持客专长
+        if w.light or w.finesse or isDualWielder1 then
+            return { w }
+        end
+        return {}
+    end
+
+    -- 路径2: 旧 weapons 数组
+    if not character.weapons then return {} end
+    local isDualWielder2 = character.passiveTags and character.passiveTags["dual_wielder"]
+    local offhands = {}
+    for _, w in ipairs(character.weapons) do
+        local qualifies = w.light or w.finesse or isDualWielder2
+        if qualifies and w.name ~= usedWeapon.name then
+            table.insert(offhands, w)
+        end
+    end
+    return offhands
+end
+
+---检查角色是否有灵巧动作
+---@param character table
+---@return boolean hasCunning, table|nil options
+function DnD.HasCunningAction(character)
+    if character.passiveTags and character.passiveTags["cunning_action"] then
+        local effect = character.passiveTags["cunning_action"]
+        return true, effect.bonusActionOptions or { "dash", "disengage", "hide" }
+    end
+    -- 兼容旧数据格式
+    if character.features then
+        for _, f in ipairs(character.features) do
+            if f.type == "cunning_action" or f.tag == "cunning_action" then
+                return true, f.bonusActionOptions or { "dash", "disengage", "hide" }
+            end
+        end
+    end
+    return false, nil
+end
+
+-- ============================================================================
+-- 经验值表 (PHB5R)
+-- ============================================================================
+
+--- CR → XP 奖励值
+DnD.CR_XP = {
+    [0]    = 10,
+    [0.125]= 25,
+    [0.25] = 50,
+    [0.5]  = 100,
+    [1]    = 200,
+    [2]    = 450,
+    [3]    = 700,
+    [4]    = 1100,
+    [5]    = 1800,
+    [6]    = 2300,
+    [7]    = 2900,
+    [8]    = 3900,
+    [9]    = 5000,
+    [10]   = 5900,
+}
+
+--- 等级 → 升级所需累积 XP (PHB5R 角色升级表)
+DnD.LEVEL_XP = {
+    [1]  = 0,
+    [2]  = 300,
+    [3]  = 900,
+    [4]  = 2700,
+    [5]  = 6500,
+    [6]  = 14000,
+    [7]  = 23000,
+    [8]  = 34000,
+    [9]  = 48000,
+    [10] = 64000,
+    [11] = 85000,
+    [12] = 100000,
+    [13] = 120000,
+    [14] = 140000,
+    [15] = 165000,
+    [16] = 195000,
+    [17] = 225000,
+    [18] = 265000,
+    [19] = 305000,
+    [20] = 355000,
+}
+
+---根据 CR 获取 XP 奖励值
+---@param cr number
+---@return number
+function DnD.GetXPFromCR(cr)
+    return DnD.CR_XP[cr] or 0
+end
+
+---获取升到下一级所需的 XP 门槛
+---@param level number 当前等级
+---@return number nextThreshold, number currentThreshold
+function DnD.GetLevelXPThresholds(level)
+    local cur = DnD.LEVEL_XP[level] or 0
+    local nxt = DnD.LEVEL_XP[level + 1] or cur
+    return nxt, cur
 end
 
 return DnD

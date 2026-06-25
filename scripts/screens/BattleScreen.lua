@@ -1,22 +1,56 @@
 -- ============================================================================
 -- BattleScreen.lua — 战斗画面
--- 包装现有战斗逻辑: 3D场景 + 相机 + 角色模型 + BattleUI + BattleManager
--- 从 main.lua 提取, 封装为 Init/Shutdown 生命周期
+-- 3D场景 + 相机 + 角色模型 + BattleUI + BattleController(新框架)
+-- BattleWorld/Entity/TurnManager 驱动战斗, BC 提供兼容接口给 BattleUI
 -- ============================================================================
 
 local UI = require("urhox-libs/UI")
 local SM = require("screens.ScreenManager")
 local Grid = require("BattleGrid")
-local BM = require("BattleManager")
+local BC = require("battle.BattleController")
 local BattleUI = require("BattleUI")
 local VFX = require("BattleVFX")
-local Chars = require("Characters")
 local FT = require("FloatingText")
 local encounters = require("battle.data.encounters")
 local maps = require("battle.data.maps")
 require("battle.data.MapDataStore")  -- 确保内置数据已注入 maps/encounters 表
 local SpawnAdapter = require("battle.SpawnAdapter")
 local BccAdapter = require("battle.BccToBattleAdapter")
+
+-- 新框架依赖
+local BattleWorld = require("battle.BattleWorld")
+local Entity = require("battle.Entity")
+local Presentation = require("battle.presentation.Presentation")
+local GridData = require("battle.grid.GridData")
+local GridRenderer = require("battle.grid.GridRenderer")
+local PlayerCommandSource = require("battle.input.PlayerCommandSource")
+local AICommandSource = require("battle.ai.AICommandSource")
+local AIControllerComp = require("battle.components.AIControllerComp")
+local charDataTable = require("battle.data.characters")
+
+--- 从新格式 characters.lua 数据创建旧格式 charData
+--- 复用 BccAdapter.toOldFormat 做字段转换，补上 aiStrategy/features
+---@param charId string 角色ID（如 "elven_wizard", "goblin_1"）
+---@return table|nil charData 旧格式角色数据
+local function CreateCharFromNewData(charId)
+    local data = charDataTable[charId]
+    if not data then
+        print(string.format("[BattleScreen] 警告: 未知角色ID '%s'", charId))
+        return nil
+    end
+    local charData = BccAdapter.toOldFormat(data)
+    -- toOldFormat 不复制 aiStrategy，手动补上
+    charData.aiStrategy = data.aiStrategy
+    -- toOldFormat 的 features 走 BCC classes.lua 查找，
+    -- characters.lua 的 features 已是完整对象，直接覆盖
+    if data.features and #data.features > 0 then
+        charData.features = data.features
+    end
+    -- 清除 BCC 来源标记（这不是来自角色构建器）
+    charData._fromBcc = nil
+    charData._bccId = nil
+    return charData
+end
 
 local BattleScreen = {}
 
@@ -71,6 +105,7 @@ local orbitPivotDist_ = 0
 -- 角色列表
 local playerChars_ = {}
 local enemyChars_ = {}
+local pendingWaves_ = {}  -- 延迟波次（assignWaves 产出）
 
 -- 当前回合指示器
 local turnIndicatorNode_ = nil
@@ -78,6 +113,22 @@ local turnIndicatorMat_ = nil
 
 -- 当前遭遇战 ID
 local currentEncounterId_ = nil
+
+-- ============================================================================
+-- 新框架并行层状态
+-- ============================================================================
+---@type table|nil BattleWorld 实例
+local world_ = nil
+---@type table|nil Presentation 实例
+local presentation_ = nil
+---@type table|nil PlayerCommandSource 实例
+local playerSource_ = nil
+---@type table|nil GridData 实例
+local gridData_ = nil
+---@type table|nil GridRenderer 实例
+local gridRenderer_ = nil
+---@type table<string, table> charId/name → Entity 映射
+local entityMap_ = {}
 
 -- ============================================================================
 -- 材质工具
@@ -424,6 +475,56 @@ local function CreateFighterModel(node)
     sm.castShadows = true
 end
 
+local function CreateRogueModel(node)
+    -- 轻甲身体 (深灰皮甲)
+    local body = node:CreateChild("Body")
+    body.position = Vector3(0, 0.45, 0)
+    body.scale = Vector3(0.38, 0.9, 0.36)
+    local bm = body:CreateComponent("StaticModel")
+    bm:SetModel(cache:GetResource("Model", "Models/Cylinder.mdl"))
+    bm:SetMaterial(CreateMaterial(0.22, 0.20, 0.22, 1.0, 0.1, 0.55))
+    bm.castShadows = true
+
+    AddHead(node, 1.05, 0.30)
+
+    -- 兜帽
+    local hood = node:CreateChild("Hood")
+    hood.position = Vector3(0, 1.18, -0.06)
+    hood.scale = Vector3(0.36, 0.28, 0.32)
+    local hm = hood:CreateComponent("StaticModel")
+    hm:SetModel(cache:GetResource("Model", "Models/Sphere.mdl"))
+    hm:SetMaterial(CreateMaterial(0.18, 0.16, 0.18))
+    hm.castShadows = true
+
+    -- 左手匕首
+    local daggerL = node:CreateChild("DaggerL")
+    daggerL.position = Vector3(-0.28, 0.38, 0.12)
+    daggerL.rotation = Quaternion(-25, Vector3.FORWARD)
+    daggerL.scale = Vector3(0.03, 0.45, 0.06)
+    local dlm = daggerL:CreateComponent("StaticModel")
+    dlm:SetModel(cache:GetResource("Model", "Models/Box.mdl"))
+    dlm:SetMaterial(CreateMaterial(0.60, 0.60, 0.65, 1.0, 0.7, 0.2))
+    dlm.castShadows = true
+
+    -- 右手匕首
+    local daggerR = node:CreateChild("DaggerR")
+    daggerR.position = Vector3(0.28, 0.38, 0.12)
+    daggerR.rotation = Quaternion(25, Vector3.FORWARD)
+    daggerR.scale = Vector3(0.03, 0.45, 0.06)
+    local drm = daggerR:CreateComponent("StaticModel")
+    drm:SetModel(cache:GetResource("Model", "Models/Box.mdl"))
+    drm:SetMaterial(CreateMaterial(0.60, 0.60, 0.65, 1.0, 0.7, 0.2))
+    drm.castShadows = true
+
+    -- 腰带
+    local belt = node:CreateChild("Belt")
+    belt.position = Vector3(0, 0.32, 0)
+    belt.scale = Vector3(0.40, 0.05, 0.38)
+    local blm = belt:CreateComponent("StaticModel")
+    blm:SetModel(cache:GetResource("Model", "Models/Torus.mdl"))
+    blm:SetMaterial(CreateMaterial(0.35, 0.22, 0.10, 1.0, 0.15, 0.5))
+end
+
 local function CreateGoblinModel(node)
     -- 矮小身体
     local body = node:CreateChild("Body")
@@ -492,6 +593,7 @@ local MODEL_BUILDERS = {
     warlock    = CreateWarlockModel,
     cleric     = CreateClericModel,
     fighter    = CreateFighterModel,
+    rogue      = CreateRogueModel,
     green_hag  = CreateGreenHagModel,
     sea_hag    = CreateSeaHagModel,
     night_hag  = CreateNightHagModel,
@@ -712,6 +814,7 @@ end
 local function CreateCharacterModels(enc, customParty)
     playerChars_ = {}
     enemyChars_ = {}
+    pendingWaves_ = {}
 
     -- 三层解耦：通过 SpawnAdapter 分配出生点
     local map = maps[enc.mapId]
@@ -720,62 +823,158 @@ local function CreateCharacterModels(enc, customParty)
         return
     end
 
-    -- 自定义队伍: 覆盖 encounter 的 playerParty, 构建 BCC 查找表
-    local effectiveEnc = enc
+    -- 自定义队伍: 构建 BCC 查找表 + 玩家 ID 列表
     local bccLookup = {}
+    local playerCharIds = {}
 
     if customParty and #customParty > 0 then
-        local customIds = {}
         for _, tmpl in ipairs(customParty) do
             local key = tmpl._bccId or tmpl.name
             bccLookup[key] = tmpl
-            customIds[#customIds + 1] = key
+            playerCharIds[#playerCharIds + 1] = key
         end
-        effectiveEnc = {
-            playerParty = customIds,
-            enemyParty = enc.enemyParty,
-            mapId = enc.mapId,
-        }
         print(string.format("[BattleScreen] 使用自定义队伍: %d 人", #customParty))
+    elseif enc.playerParty then
+        -- v1 兼容：直接使用 playerParty
+        for _, cid in ipairs(enc.playerParty) do
+            playerCharIds[#playerCharIds + 1] = cid
+        end
     end
 
-    local result = SpawnAdapter.assign(effectiveEnc, map)
+    -- 使用波次分配器（自动处理 v1/v2 格式）
+    local result = SpawnAdapter.assignWaves(enc, map, playerCharIds)
 
     -- 创建玩家角色
     for _, placement in ipairs(result.playerPlacements) do
         local charData
         local bccTemplate = bccLookup[placement.charId]
         if bccTemplate then
-            -- BCC 存档角色 → 通过适配器转换为旧格式
             charData = BccAdapter.toOldFormat(bccTemplate)
         else
-            -- 传统角色工厂
-            charData = Chars.CreateByCharId(placement.charId)
+            charData = CreateCharFromNewData(placement.charId)
         end
 
         if charData then
-            -- 地图数据统一使用 0-based 坐标，Grid 使用 1-based，需 +1
             charData.startX = placement.x + 1
             charData.startY = placement.y + 1
             CreateCharacterNode(charData, scene_)
+            -- 放置到网格: 设置 gridX/gridZ、注册占位、设置 3D 节点位置
+            Grid.PlaceUnit(charData, charData.startX, charData.startY)
             table.insert(playerChars_, charData)
         end
     end
 
-    -- 创建敌方角色（始终使用传统工厂）
-    for _, placement in ipairs(result.enemyPlacements) do
-        local charData = Chars.CreateByCharId(placement.charId)
+    -- 创建初始敌方角色（round 0 波次）
+    for _, placement in ipairs(result.initialEnemyPlacements) do
+        local charData = CreateCharFromNewData(placement.charId)
         if charData then
-            -- 地图数据统一使用 0-based 坐标，Grid 使用 1-based，需 +1
             charData.startX = placement.x + 1
             charData.startY = placement.y + 1
             CreateCharacterNode(charData, scene_)
+            -- 放置到网格: 设置 gridX/gridZ、注册占位、设置 3D 节点位置
+            Grid.PlaceUnit(charData, charData.startX, charData.startY)
             table.insert(enemyChars_, charData)
         end
     end
 
-    print(string.format("[BattleScreen] 角色创建完成: %d 位冒险者, %d 位敌人 (地图: %s)",
-        #playerChars_, #enemyChars_, map.name))
+    -- 保存延迟波次供运行时刷怪使用
+    pendingWaves_ = result.pendingWaves or {}
+
+    print(string.format("[BattleScreen] 角色创建完成: %d 位冒险者, %d 位初始敌人, %d 个延迟波次 (地图: %s)",
+        #playerChars_, #result.initialEnemyPlacements, #pendingWaves_, map.name))
+end
+
+--- 运行时刷怪：波次触发时调用此函数创建 3D 模型
+---@param charId string 角色模板 ID
+---@param gx number Grid X (1-based)
+---@param gz number Grid Z (1-based)
+---@return table|nil charData 创建的角色数据
+function BattleScreen.SpawnEnemyRuntime(charId, gx, gz)
+    if not scene_ then return nil end
+    local charData = CreateCharFromNewData(charId)
+    if not charData then
+        print(string.format("[BattleScreen] 警告: 运行时刷怪失败, 未知角色 '%s'", charId))
+        return nil
+    end
+    charData.startX = gx
+    charData.startY = gz
+    CreateCharacterNode(charData, scene_)
+    Grid.PlaceUnit(charData, gx, gz)
+    table.insert(enemyChars_, charData)
+
+    -- 注册到新框架并行层（world_ 已初始化时）
+    if world_ then
+        local data = charDataTable[charId]
+        local entity = Entity.fromTemplate({
+            name   = data and data.name or charData.name,
+            team   = "enemy",
+            hpMax  = data and data.hpMax or (charData.maxHP or 10),
+            ac     = data and data.ac or (charData.ac or 10),
+            speed  = data and data.speed or (charData.speed or 6),
+            startX = gx,
+            startY = gz,
+            attributes        = data and data.attributes or { 10, 10, 10, 10, 10, 10 },
+            proficiencyBonus  = data and data.proficiencyBonus or 2,
+            attackBonus       = data and data.attackBonus or 0,
+            damageDice        = data and data.damageDice,
+            saveProficiencies = data and data.saveProficiencies or {},
+            spellSlots        = data and data.spellSlots,
+            weaponMasteries   = data and data.weaponMasteries or {},
+            passiveTags       = data and data.passiveTags or {},
+        })
+        entity.node = charData.node
+
+        -- AI 控制器
+        local strategyId = (data and data.aiStrategy) or charData.aiStrategy or "goblin"
+        entity:addComponent(AIControllerComp.new(strategyId))
+
+        -- 注册到 BattleWorld
+        world_:addEntity(entity)
+        entityMap_[charData.name] = entity
+        charData._entity = entity
+
+        -- 加入先攻顺序（本轮末行动）
+        world_.turnManager:addToOrder(entity)
+
+        -- 更新 BMS 角色列表 + 回合条 UI
+        table.insert(BC.characters, charData)
+        table.insert(BC.turnOrder, charData)
+        if BC.onTurnOrderUpdate then
+            BC.onTurnOrderUpdate(BC.turnOrder, BC.currentTurnIndex)
+        end
+
+        print(string.format("[BattleScreen] 运行时刷怪: %s 注册新框架 (gx=%d, gz=%d)",
+            charData.name, gx, gz))
+    end
+
+    return charData
+end
+
+--- 检查并触发下一个待发波次（当当前波敌人全灭时由 world_.onWaveCleared 回调调用）
+--- @return boolean true=已刷出新敌人（战斗继续），false=无更多波次（可结束战斗）
+local function _trySpawnNextWave()
+    if #pendingWaves_ == 0 then
+        return false
+    end
+
+    local wave = table.remove(pendingWaves_, 1)
+    local count = 0
+
+    for _, placement in ipairs(wave.placements or {}) do
+        local spawned = BattleScreen.SpawnEnemyRuntime(placement.charId, placement.x, placement.y)
+        if spawned then count = count + 1 end
+    end
+
+    if count > 0 then
+        BC.Log(string.format("=== 增援抵达！%d 名敌人从侧翼涌入！===", count))
+        print(string.format("[BattleScreen] 波次触发完成: 刷出 %d 个敌人，剩余 %d 波",
+            count, #pendingWaves_))
+        return true
+    else
+        -- 本波刷怪失败，继续尝试下一波
+        print("[BattleScreen] 警告: 本波刷怪失败，尝试下一波")
+        return _trySpawnNextWave()
+    end
 end
 
 -- ============================================================================
@@ -783,18 +982,27 @@ end
 -- ============================================================================
 
 local function UpdateAoEPreview()
-    if BM.state ~= BM.STATE.CHOOSE_TARGET then
+    if BC.state ~= BC.STATE.CHOOSE_TARGET then
         if Grid.aoePreviewGX ~= -1 then
             Grid.ClearAoEPreview()
         end
         return
     end
 
-    local spell = BM.selectedSpell
+    local spell = BC.selectedSpell
     if not spell or spell.type ~= "aoe_save" then
         if Grid.aoePreviewGX ~= -1 then
             Grid.ClearAoEPreview()
         end
+        return
+    end
+
+    local c = BC.currentCharacter
+
+    -- 施法者中心 AOE (雷鸣波/发散): 固定以施法者为中心显示预览
+    if spell.casterCentered then
+        local shapeParams = BC.BuildAoEShapeParams(spell, c.gridX, c.gridZ, c.gridX, c.gridZ)
+        Grid.ShowAoEPreview(c.gridX, c.gridZ, shapeParams)
         return
     end
 
@@ -817,14 +1025,23 @@ local function UpdateAoEPreview()
     local hitPos = result.position
     local gx, gz = Grid.WorldToGrid(hitPos)
 
-    local c = BM.currentCharacter
-    if not Grid.InRange(c.gridX, c.gridZ, gx, gz, spell.range) then
-        Grid.ClearAoEPreview()
-        return
+    -- 锥形/线形: 从施法者出发(range=0), 鼠标位置仅决定方向, 不检查射程
+    local isCasterOrigin = (spell.aoeShape == "cone" or spell.aoeShape == "line")
+
+    if not isCasterOrigin then
+        if not Grid.InRange(c.gridX, c.gridZ, gx, gz, spell.range) then
+            Grid.ClearAoEPreview()
+            return
+        end
     end
 
-    local aoeRadius = spell.aoeRadius or 4
-    Grid.ShowAoEPreview(gx, gz, aoeRadius)
+    -- 构建形状参数: 锥形/线形需要施法者→鼠标方向, 球形/柱形以鼠标为中心
+    local shapeParams = BC.BuildAoEShapeParams(spell, c.gridX, c.gridZ, gx, gz)
+    if isCasterOrigin then
+        Grid.ShowAoEPreview(c.gridX, c.gridZ, shapeParams)
+    else
+        Grid.ShowAoEPreview(gx, gz, shapeParams)
+    end
 end
 
 -- ============================================================================
@@ -876,62 +1093,33 @@ local function UpdateCamera(dt)
         isDragging_ = false
     end
 
-    -- 右键环绕旋转
+    -- 右键旋转：围绕当前 focus 点旋转 yaw/pitch，不改变 focus 和 distance
     if input:GetMouseButtonDown(MOUSEB_RIGHT) then
         if not isOrbiting_ then
             isOrbiting_ = true
             orbitStartMouseX_ = input.mousePosition.x
             orbitStartMouseY_ = input.mousePosition.y
-
-            local px, pz = ScreenToGroundPoint(input.mousePosition.x, input.mousePosition.y)
-            if px then
-                orbitPivotX_ = px
-                orbitPivotZ_ = pz
-            else
-                orbitPivotX_ = cameraFocusX_
-                orbitPivotZ_ = cameraFocusZ_
-            end
-
-            local camPos = cameraNode_.position
-            local dx = camPos.x - orbitPivotX_
-            local dy = camPos.y
-            local dz = camPos.z - orbitPivotZ_
-            orbitPivotDist_ = math.sqrt(dx * dx + dy * dy + dz * dz)
-            if orbitPivotDist_ < 0.1 then orbitPivotDist_ = cameraDistance_ end
-
-            local horizDist = math.sqrt(dx * dx + dz * dz)
-            orbitStartPitch_ = math.deg(math.atan(dy, horizDist))
-            if horizDist > 0.01 then
-                orbitStartYaw_ = math.deg(math.atan(-dx, -dz))
-            else
-                orbitStartYaw_ = cameraYaw_
-            end
+            orbitStartYaw_ = cameraYaw_
+            orbitStartPitch_ = cameraAngle_
+            -- 取消自动平移目标，避免干扰
+            cameraTargetFocusX_ = nil
+            cameraTargetFocusZ_ = nil
         else
             local dmx = input.mousePosition.x - orbitStartMouseX_
             local dmy = input.mousePosition.y - orbitStartMouseY_
-            local newYaw = orbitStartYaw_ + dmx * orbitSensitivity_
-            local newPitch = orbitStartPitch_ + dmy * orbitSensitivity_
-            newPitch = math.max(cameraMinPitch_, math.min(cameraMaxPitch_, newPitch))
-
-            local pitchRad = math.rad(newPitch)
-            local yawRad = math.rad(newYaw)
-            local y = orbitPivotDist_ * math.sin(pitchRad)
-            local hDist = orbitPivotDist_ * math.cos(pitchRad)
-            local offX = -hDist * math.sin(yawRad)
-            local offZ = -hDist * math.cos(yawRad)
-
-            cameraNode_.position = Vector3(orbitPivotX_ + offX, y, orbitPivotZ_ + offZ)
-            cameraNode_:LookAt(Vector3(orbitPivotX_, 0, orbitPivotZ_), Vector3.UP)
-
-            cameraYaw_ = newYaw
-            cameraAngle_ = newPitch
-            cameraDistance_ = orbitPivotDist_
-            cameraFocusX_ = orbitPivotX_
-            cameraFocusZ_ = orbitPivotZ_
+            cameraYaw_ = orbitStartYaw_ + dmx * orbitSensitivity_
+            cameraAngle_ = orbitStartPitch_ + dmy * orbitSensitivity_
+            cameraAngle_ = math.max(cameraMinPitch_, math.min(cameraMaxPitch_, cameraAngle_))
+            UpdateCameraPosition()
         end
     else
-        isOrbiting_ = false
+        if isOrbiting_ then
+            isOrbiting_ = false
+        end
     end
+
+    -- orbit 期间跳过所有其他相机位置更新
+    if not isOrbiting_ then
 
     -- WASD / 方向键平移
     local moveX = 0
@@ -974,12 +1162,252 @@ local function UpdateCamera(dt)
         UpdateCameraPosition()
     end
 
+    end -- not isOrbiting_
+
     -- 滚轮缩放
     local wheel = input.mouseMoveWheel
     if wheel ~= 0 then
         local newFOV = camera_.fov - wheel * cameraZoomSpeed_ * camera_.fov
         camera_.fov = math.max(cameraMinFOV_, math.min(cameraMaxFOV_, newFOV))
     end
+end
+
+-- ============================================================================
+-- 新框架并行层初始化
+-- ============================================================================
+
+--- 从旧格式角色数据创建 Entity（兼容 Characters.lua 和 BccAdapter 输出）
+---@param charData table 旧格式角色数据（含 .node）
+---@return table Entity
+local function OldCharToEntity(charData)
+    -- 构建兼容 Entity.fromTemplate 的模板
+    local template = {
+        name = charData.name,
+        team = charData.team or "player",
+        hpMax = charData.maxHP or charData.currentHP or 10,
+        ac = charData.ac or 10,
+        speed = charData.speed or 6,
+        startX = (charData.gridX and charData.gridX > 0) and charData.gridX or (charData.startX or 1),
+        startY = (charData.gridZ and charData.gridZ > 0) and charData.gridZ or (charData.startY or 1),
+        -- 六大属性
+        attributes = {
+            charData.str or 10, charData.dex or 10, charData.con or 10,
+            charData.int or 10, charData.wis or 10, charData.cha or 10,
+        },
+        proficiencyBonus = charData.profBonus or charData.proficiencyBonus or 2,
+        attackBonus = charData.weapons and charData.weapons[1]
+            and charData.weapons[1].attackMod or 0,
+        damageDice = charData.weapons and charData.weapons[1] and {
+            count = charData.weapons[1].damageCount or 1,
+            sides = charData.weapons[1].damageDice or 4,
+            bonus = charData.weapons[1].damageMod or 0,
+            type = charData.weapons[1].damageType or "钝击",
+        } or nil,
+        -- 施法属性
+        spellcastingAbility = charData.spellcastingAbility,
+        spellSaveDC = charData.spellSaveDC or 0,
+        spellAttackMod = charData.spellAttackMod or 0,
+        -- 豁免熟练（旧格式已有命名 key，转为索引形式）
+        saveProficiencies = {},
+        -- 被动标签
+        passiveTags = charData.passiveTags or {},
+        -- 主武器 ID
+        weaponId = charData.weaponId or (charData.weapons and charData.weapons[1] and charData.weapons[1].weaponId) or nil,
+        -- 武器精通列表
+        weaponMasteries = charData.weaponMasteries or {},
+    }
+
+    -- 转换旧格式豁免 {str=true,...} → {[1]=true,...}
+    local abilNames = { "str", "dex", "con", "int", "wis", "cha" }
+    if charData.saveProficiencies then
+        for idx, name in ipairs(abilNames) do
+            if charData.saveProficiencies[name] then
+                template.saveProficiencies[idx] = true
+            end
+        end
+    end
+
+    -- 法术位（旧格式已是 DnD.CreateSpellSlots 输出，取 max 重建数组）
+    if charData.spellSlots and #charData.spellSlots > 0 then
+        template.spellSlots = {}
+        for i, slot in ipairs(charData.spellSlots) do
+            if type(slot) == "table" then
+                template.spellSlots[i] = slot.max or slot.current or 0
+            else
+                template.spellSlots[i] = slot
+            end
+        end
+    end
+
+    local entity = Entity.fromTemplate(template)
+
+    -- 挂载 3D 节点（与旧框架共享同一 node）
+    if charData.node then
+        entity.node = charData.node
+        -- 验证 metatable 代理是否生效
+        local posComp = entity:position()
+        if not entity.node or (posComp and not posComp.node) then
+            print(string.format("[BattleScreen] WARN: OldCharToEntity node 代理异常: %s entity.node=%s posComp.node=%s",
+                charData.name or "?", tostring(entity.node), tostring(posComp and posComp.node or "NIL")))
+        end
+    else
+        print(string.format("[BattleScreen] WARN: OldCharToEntity %s: charData.node is NIL!", charData.name or "?"))
+    end
+
+    return entity
+end
+
+--- 从 characters.lua 数据表创建 Entity（用于怪物等有新格式数据的角色）
+---@param charId string 角色 ID
+---@param startX number
+---@param startY number
+---@param node Node 3D 场景节点
+---@return table|nil Entity
+local function CharDataToEntity(charId, startX, startY, node)
+    local data = charDataTable[charId]
+    if data then
+        -- characters.lua 格式兼容 Entity.fromTemplate
+        local entity = Entity.fromTemplate({
+            name = data.name,
+            team = data.team or "enemy",
+            hpMax = data.hpMax or 10,
+            ac = data.ac or 10,
+            speed = data.speed or 6,
+            startX = startX,
+            startY = startY,
+            attributes = data.attributes or { 10, 10, 10, 10, 10, 10 },
+            proficiencyBonus = data.proficiencyBonus or 2,
+            attackBonus = data.attackBonus or 0,
+            damageDice = data.damageDice,
+            spellcastingAbility = data.spellcastingAbility,
+            spellSaveDC = data.spellSaveDC or 0,
+            spellAttackMod = data.spellAttackMod or 0,
+            saveProficiencies = data.saveProficiencies or {},
+            spellSlots = data.spellSlots,
+            weaponMasteries = data.weaponMasteries or {},
+            passiveTags = data.passiveTags or {},
+        })
+        entity.node = node
+        return entity
+    end
+    return nil
+end
+
+--- 初始化新框架并行层
+---@param enc table 遭遇战数据
+---@param map table 地图数据
+---@param customParty table|nil 自定义队伍
+local function InitNewFramework(enc, map, customParty)
+    entityMap_ = {}
+
+    -- 1. 创建 BattleWorld
+    world_ = BattleWorld.new({ seed = os.time(), logLevel = 2 })
+
+    -- 2. 创建 GridData（纯数据，用于寻路等逻辑）
+    local mapId = enc.mapId or "swamp_altar"
+    local mapData = map or maps[mapId]
+    gridData_ = GridData.new(mapData.cols or 10, mapData.rows or 14)
+    gridData_:initFromMapData(mapData)
+
+    -- 3. 为每个旧格式角色创建对应的 Entity, 共享 3D node
+    for _, charData in ipairs(playerChars_) do
+        local entity = OldCharToEntity(charData)
+        world_:addEntity(entity)
+        entityMap_[charData.name] = entity
+        -- 双向引用：旧角色可以找到对应 Entity
+        charData._entity = entity
+        print(string.format("[NewFramework] 玩家 Entity: %s (gx=%d, gy=%d)",
+            entity.name, entity:position().gridX, entity:position().gridY))
+    end
+
+    for _, charData in ipairs(enemyChars_) do
+        local entity = OldCharToEntity(charData)
+        -- 挂载 AI 控制器组件（根据角色的 aiStrategy 字段）
+        local strategyId = charData.aiStrategy or "default"
+        local aiComp = AIControllerComp.new(strategyId)
+        entity:addComponent(aiComp)
+        world_:addEntity(entity)
+        entityMap_[charData.name] = entity
+        charData._entity = entity
+        print(string.format("[NewFramework] 敌方 Entity: %s (gx=%d, gy=%d) ai=%s",
+            entity.name, entity:position().gridX, entity:position().gridY, strategyId))
+    end
+
+    -- 4. 创建 PlayerCommandSource + AICommandSource 并注册
+    playerSource_ = PlayerCommandSource.new()
+    world_.commandInput:addSource(playerSource_)
+    local aiSource = AICommandSource.new()
+    world_.commandInput:addSource(aiSource)
+
+    -- 5. 初始化 BattleWorld（先攻排序等）
+    world_.combatLog = BC.Log   -- 桥接 UI 战斗日志
+    world_.onWaveCleared = _trySpawnNextWave  -- 多波次触发回调
+    world_:init()
+
+    -- 6. 创建 Presentation 层（桥接 VFX/FT，动画已激活）
+    presentation_ = Presentation.new(world_, {
+        vfx = VFX,
+        ft = FT,
+        skipAnimations = false,
+    })
+
+    -- 7. GridRenderer（暂仍用旧 Grid 渲染，后续切换）
+    -- gridRenderer_ = GridRenderer.new(scene_, gridData_)
+    -- gridRenderer_:createTerrain()
+
+    print(string.format("[NewFramework] BattleWorld 初始化完成: %d 个实体, 先攻顺序已排定",
+        #world_.entities))
+end
+
+--- 清理新框架并行层
+local function ShutdownNewFramework()
+    if presentation_ then
+        presentation_:destroy()
+        presentation_ = nil
+    end
+    if gridRenderer_ then
+        gridRenderer_:destroy()
+        gridRenderer_ = nil
+    end
+    world_ = nil
+    playerSource_ = nil
+    gridData_ = nil
+    entityMap_ = {}
+end
+
+-- ============================================================================
+-- 新框架公开接口（供外部查询）
+-- ============================================================================
+
+--- 获取 BattleWorld 实例
+---@return table|nil
+function BattleScreen.GetWorld()
+    return world_
+end
+
+--- 获取 PlayerCommandSource 实例
+---@return table|nil
+function BattleScreen.GetPlayerSource()
+    return playerSource_
+end
+
+--- 根据旧角色名查找对应 Entity
+---@param name string
+---@return table|nil
+function BattleScreen.GetEntity(name)
+    return entityMap_[name]
+end
+
+--- 获取 GridData 实例
+---@return table|nil
+function BattleScreen.GetGridData()
+    return gridData_
+end
+
+--- 获取 GridRenderer 实例
+---@return table|nil
+function BattleScreen.GetGridRenderer()
+    return gridRenderer_
 end
 
 -- ============================================================================
@@ -1023,20 +1451,48 @@ function BattleScreen.Init(params)
     VFX.Init(scene_)
     FT.Init(camera_)
 
-    -- 初始化战斗管理器
-    BM.Init(playerChars_, enemyChars_, enc.specialRules)
-    BM.RollAllInitiative()
+    -- ================================================================
+    -- [新框架] 创建 BattleWorld + Entity, BattleController 驱动战斗
+    -- ================================================================
+    print(string.format("[BS·INIT] 开始初始化新框架: enc=%s mapId=%s players=%d enemies=%d",
+        currentEncounterId_, enc.mapId or "?", #playerChars_, #enemyChars_))
+    InitNewFramework(enc, map, customParty)
+    print("[BS·INIT] InitNewFramework 完成, 开始初始化 BC")
 
-    print(string.format("[BattleScreen] 战斗开始: %s", enc.name))
+    -- 初始化 BattleController（战斗控制器）
+    BC.Init({
+        world        = world_,
+        playerSource = playerSource_,
+        gridData     = gridData_,
+        grid         = Grid,
+        presentation = presentation_,
+        vfx          = VFX,
+        ft           = FT,
+        playerChars  = playerChars_,
+        enemyChars   = enemyChars_,
+    })
+    print("[BS·INIT] BC.Init 完成, 开始 RollAllInitiative")
+    BC.RollAllInitiative()
+
+    print(string.format("[BS·INIT] 战斗初始化完成: %s (state=%s, currentChar=%s)",
+        enc.name, BC.state, BC.currentCharacter and BC.currentCharacter.name or "nil"))
 end
 
 function BattleScreen.Shutdown()
+    print("[BS·SHUTDOWN] 开始卸载战斗画面")
     -- 清理战斗 UI (不调用 UI.Shutdown)
     BattleUI.ShutdownBattle()
+
+    -- 清理 BattleController
+    BC.Shutdown()
+
+    -- 清理新框架层
+    ShutdownNewFramework()
 
     -- 清理引用
     playerChars_ = {}
     enemyChars_ = {}
+    pendingWaves_ = {}
     turnIndicatorNode_ = nil
     turnIndicatorMat_ = nil
 
@@ -1048,20 +1504,48 @@ function BattleScreen.Shutdown()
     cameraNode_ = nil
     camera_ = nil
 
-    print("[BattleScreen] 战斗画面已卸载")
+    print("[BS·SHUTDOWN] 战斗画面已卸载")
 end
 
 ---@param dt number
 function BattleScreen.Update(dt)
     if not scene_ then return end
 
+    -- ESC 取消当前操作
+    if input:GetKeyPress(KEY_ESCAPE) then
+        BC.CancelAction()
+    end
+
     UpdateCamera(dt)
-    UpdateAoEPreview()
-    UpdateTurnIndicator(BM.currentCharacter)
+
+    local ok, err
+    ok, err = pcall(UpdateAoEPreview)
+    if not ok then print("[BattleScreen] ERROR UpdateAoEPreview: " .. tostring(err)) end
+
+    ok, err = pcall(UpdateTurnIndicator, BC.currentCharacter)
+    if not ok then print("[BattleScreen] ERROR UpdateTurnIndicator: " .. tostring(err)) end
+
     VFX.Update(dt)
     FT.Update(dt)
-    BM.UpdateAI(dt)
     BattleUI.Update(dt)
+
+    -- 新框架驱动: world → presentation → BC 状态机
+    if world_ then
+        local wOk, wErr = pcall(function() world_:update() end)
+        if not wOk then
+            print("[BS·UPDATE] ERROR world:update(): " .. tostring(wErr))
+        end
+    end
+    if presentation_ then
+        local pOk, pErr = pcall(function() presentation_:update(dt) end)
+        if not pOk then
+            print("[BS·UPDATE] ERROR presentation:update(): " .. tostring(pErr))
+        end
+    end
+    local bOk, bErr = pcall(function() BC.Update(dt) end)
+    if not bOk then
+        print("[BS·UPDATE] ERROR BC.Update(): " .. tostring(bErr))
+    end
 end
 
 ---@param eventType string
@@ -1070,6 +1554,16 @@ function BattleScreen.OnMouseUp(eventType, eventData)
     if not scene_ then return end
 
     local button = eventData["Button"]:GetInt()
+    print(string.format("[BS·MOUSE] OnMouseUp button=%d state=%s", button, BC.state))
+    -- 右键: 多目标模式下撤销上一个, 其他状态取消操作
+    if button == MOUSEB_RIGHT then
+        if BC.state == BC.STATE.CHOOSE_MULTI_TARGET then
+            BC.UndoLastMultiTarget()
+        else
+            BC.CancelAction()
+        end
+        return
+    end
     if button ~= MOUSEB_LEFT then return end
 
     if dragDidMove_ then return end
@@ -1091,19 +1585,21 @@ function BattleScreen.OnMouseUp(eventType, eventData)
     if result.body ~= nil then
         local hitPos = result.position
         local gx, gz = Grid.WorldToGrid(hitPos)
+        print(string.format("[BS·MOUSE] Raycast命中: world=(%.1f,%.1f,%.1f) grid=(%d,%d)",
+            hitPos.x, hitPos.y, hitPos.z, gx, gz))
 
-        if BM.state == BM.STATE.SELECT_ACTION or
-           BM.state == BM.STATE.ENEMY_THINKING or
-           BM.state == BM.STATE.ANIMATING then
+        if BC.state == BC.STATE.SELECT_ACTION or
+           BC.state == BC.STATE.ENEMY_THINKING or
+           BC.state == BC.STATE.ANIMATING then
             local unit = Grid.GetUnitAt(gx, gz)
             if unit and unit.alive then
-                if BM.state ~= BM.STATE.SELECT_ACTION then
+                if BC.state ~= BC.STATE.SELECT_ACTION then
                     CenterCameraOnCharacter(unit)
                     BattleUI.RefreshCharInfo(unit)
                     BattleUI.ShowViewingHint(unit)
                     return
                 else
-                    if unit ~= BM.currentCharacter then
+                    if unit ~= BC.currentCharacter then
                         CenterCameraOnCharacter(unit)
                         BattleUI.RefreshCharInfo(unit)
                         BattleUI.SetViewingCharacter(unit)
@@ -1114,7 +1610,7 @@ function BattleScreen.OnMouseUp(eventType, eventData)
             end
         end
 
-        BM.OnTileClicked(gx, gz)
+        BC.OnTileClicked(gx, gz)
     end
 end
 

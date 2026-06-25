@@ -6,6 +6,7 @@
 local BattleBase = require("battle.BattleBase")
 local RuleContext = require("battle.rule.RuleContext")
 local ConditionUtils = require("battle.rule.ConditionUtils")
+local RemoveConditionStep = require("battle.rule.steps.RemoveConditionStep")
 local CI = BattleBase.ConditionInterest
 
 local HealStep = {}
@@ -57,6 +58,19 @@ function HealStep.new(source, target, healAmount, healType)
         health.hpLeft = math.min(health.hpMax, health.hpLeft + finalHeal)
         local actualHeal = health.hpLeft - oldHp
 
+        -- 4b. 濒死恢复: 从 0HP 被治疗 → 恢复存活 + 重置死亡豁免 + 移除 unconscious
+        local wasRevived = false
+        if not target.isAlive and health.hpLeft > 0 and target.team == "player" then
+            target.isAlive = true
+            health.deathSaveSuccesses = 0
+            health.deathSaveFailures = 0
+            wasRevived = true
+            logger:info(string.format("%s 从濒死中恢复!", target.name))
+            world:log(string.format("%s 从濒死中恢复!", target.name))
+            -- 移除 unconscious 状态
+            ctx:schedule(RemoveConditionStep.new(target, nil, "unconscious"))
+        end
+
         -- 5. 日志
         logger:info(string.format(
             "%s 治疗 %s %d 点 → HP %d/%d",
@@ -64,6 +78,9 @@ function HealStep.new(source, target, healAmount, healType)
             target.name, actualHeal,
             health.hpLeft, health.hpMax
         ))
+        world:log(string.format("%s 治疗 %s %d 点 → HP %d/%d",
+            source and source.name or "效果", target.name, actualHeal,
+            health.hpLeft, health.hpMax))
 
         -- 6. 发布事件
         world.eventBus:publish({
@@ -75,6 +92,7 @@ function HealStep.new(source, target, healAmount, healType)
             healType = ctx.healType,
             targetHpLeft = health.hpLeft,
             targetHpMax = health.hpMax,
+            wasRevived = wasRevived,  -- 从濒死状态治愈时为 true，需要触发站起动画
             needsPresentation = true,
         })
 

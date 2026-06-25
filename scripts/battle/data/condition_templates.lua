@@ -54,6 +54,38 @@ condition_templates["invisible"] = {
     concentration = true,
 }
 
+condition_templates["blinded"] = {
+    name = "目盲",
+    description = "攻击检定劣势，被攻击有优势，视力检定自动失败",
+    category = "debuff",
+    defaultDuration = 1,
+    saveable = true,
+    saveAbility = "CON",
+}
+
+condition_templates["prone"] = {
+    name = "倒地",
+    description = "攻击劣势，5尺内被攻击优势/远程被攻击劣势，起身消耗半速",
+    category = "debuff",
+    defaultDuration = nil, -- 需要主动起身
+}
+
+condition_templates["restrained"] = {
+    name = "束缚",
+    description = "速度为0，攻击劣势，被攻击优势，DEX豁免劣势",
+    category = "debuff",
+    defaultDuration = 1,
+    saveable = true,
+    saveAbility = "STR",
+}
+
+condition_templates["unconscious"] = {
+    name = "昏迷",
+    description = "失能+倒地，STR/DEX豁免自动失败，被攻击优势，5尺内自动暴击",
+    category = "debuff",
+    defaultDuration = nil, -- 取决于效果来源
+}
+
 --------------------------------------------------------------
 -- 法术类状态
 --------------------------------------------------------------
@@ -127,7 +159,7 @@ condition_templates["banished"] = {
 
 condition_templates["spirit_guardians"] = {
     name = "灵体守卫",
-    description = "范围内敌人回合开始时受到辐光伤害",
+    description = "范围内敌人回合开始时受到光耀伤害",
     category = "buff",
     defaultDuration = 100,
     concentration = true,
@@ -138,6 +170,48 @@ condition_templates["vicious_mockery"] = {
     description = "下次攻击劣势",
     category = "debuff",
     defaultDuration = 1,
+}
+
+condition_templates["guiding_bolt"] = {
+    name = "指引之光",
+    description = "下次对目标的攻击具有优势",
+    category = "debuff",
+    defaultDuration = 1,
+}
+
+condition_templates["synaptic_static"] = {
+    name = "突触静电",
+    description = "攻击检定和豁免检定 -1d6",
+    category = "debuff",
+    defaultDuration = 10,
+}
+
+condition_templates["ray_of_enfeeblement"] = {
+    name = "衰弱射线",
+    description = "力量武器伤害减半",
+    category = "debuff",
+    defaultDuration = 10,
+    concentration = true,
+}
+
+condition_templates["phantasmal_killer"] = {
+    name = "幻影杀手",
+    description = "恐惧 + 每回合结束4d10心灵伤害",
+    category = "debuff",
+    defaultDuration = 10,
+    concentration = true,
+    saveable = true,
+    saveAbility = "WIS",
+}
+
+condition_templates["slow"] = {
+    name = "减速",
+    description = "AC-2, DEX豁免-2, 速度减半, 无反应动作",
+    category = "debuff",
+    defaultDuration = 10,
+    concentration = true,
+    saveable = true,
+    saveAbility = "WIS",
 }
 
 condition_templates["ray_of_frost_slow"] = {

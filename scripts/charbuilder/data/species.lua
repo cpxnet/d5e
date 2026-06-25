@@ -26,11 +26,16 @@ species["dwarf"] = {
             id = "darkvision",
             name = "黑暗视觉",
             description = "你在黑暗与微光环境中拥有超凡的视力。在微光环境下，你可以将 120 尺内视为明亮光照；在黑暗环境下，你可以将 120 尺内视为微光环境。",
+            -- 机械效果由物种顶层 darkvision=120 字段驱动，此处无需额外 effects
         },
         {
             id = "dwarven_resilience",
             name = "矮人体魄",
             description = "避免或终止中毒(Poisoned)状态的豁免检定具有优势，对毒素(Poison)伤害具有抗性。",
+            effects = {
+                { type = "resistance",          damageType = "poison" },
+                { type = "condition_advantage",  condition = "poisoned" },
+            },
         },
         {
             id = "dwarven_toughness",
@@ -42,6 +47,9 @@ species["dwarf"] = {
             id = "stonecunning",
             name = "石中精妙",
             description = "以附赠动作获得持续 10 分钟的 60 尺震颤感知(Tremorsense)；必须站在或接触石质表面才能使用；可用次数等于熟练加值，长休后全部恢复。",
+            effects = {
+                { type = "resource", resourceId = "stonecunning", usesMax = "proficiency_bonus", rechargeOn = "long_rest" },
+            },
         },
     },
     lineages = {}, -- PHB5R 中丘陵/山地矮人仅为风味叙述，无机制差异
@@ -74,17 +82,25 @@ species["elf"] = {
             id = "fey_ancestry",
             name = "精类血统",
             description = "避免或终止魅惑(Charmed)状态的豁免检定具有优势。",
+            effects = {
+                { type = "condition_advantage", condition = "charmed" },
+            },
         },
         {
             id = "keen_senses",
             name = "敏锐感官",
             description = "获得洞悉、察觉或求生中1项技能的熟练项（三选一）。",
             skillChoice = { count = 1, options = { "insight", "perception", "survival" } },
+            -- 机械效果由 skillChoice 驱动，BCC.setSpecies() 已处理
         },
         {
             id = "trance",
             name = "出神",
             description = "不需要睡眠，魔法效应无法令其陷入睡眠；以4小时出神冥想完成长休；冥想期间保持意识清醒。",
+            effects = {
+                { type = "condition_immunity", condition = "magical_sleep" },
+                { type = "passive",            tag = "trance_long_rest_4h" },
+            },
         },
     },
     --- 精灵血统施法属性：在选择血统时由玩家从 INT/WIS/CHA 三选一
@@ -159,21 +175,33 @@ species["halfling"] = {
             id = "brave",
             name = "勇气",
             description = "你在对抗恐惧效果的豁免检定中具有优势。",
+            effects = {
+                { type = "condition_advantage", condition = "frightened" },
+            },
         },
         {
             id = "halfling_nimbleness",
             name = "半身人灵巧",
             description = "你可以穿过任何体型比你大的生物所占据的空间。",
+            effects = {
+                { type = "passive", tag = "move_through_larger" },
+            },
         },
         {
             id = "lucky",
             name = "吉运",
             description = "当你在攻击检定、属性检定或豁免检定中骰出 1 时，你可以重新掷骰，但必须使用新的结果。",
+            effects = {
+                { type = "passive", tag = "reroll_natural_1" },
+            },
         },
         {
             id = "naturally_stealthy",
             name = "天生善匿",
             description = "你可以在体型至少比你大一级的生物身后进行躲藏。",
+            effects = {
+                { type = "passive", tag = "hide_behind_larger" },
+            },
         },
     },
     lineages = {},
@@ -198,18 +226,23 @@ species["human"] = {
             id = "resourceful",
             name = "足智多谋",
             description = "你获得灵感(Heroic Inspiration)。每次长休结束后，你若没有灵感，则获得灵感。",
+            effects = {
+                { type = "passive", tag = "heroic_inspiration_on_long_rest" },
+            },
         },
         {
             id = "skilled",
             name = "技艺娴熟",
             description = "你获得一项你选择的技能的熟练项。",
             skillChoice = { count = 1 },
+            -- 机械效果由 skillChoice 驱动
         },
         {
             id = "versatile",
             name = "灵活人才",
             description = "你获得一个你选择的起源专长(Origin Feat)。",
             bonusOriginFeat = true,
+            -- 机械效果由 bonusOriginFeat 驱动
         },
     },
     lineages = {},

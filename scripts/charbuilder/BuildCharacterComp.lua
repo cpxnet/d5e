@@ -66,6 +66,16 @@ function BCC.New(name)
     -- Equipment
     self.equipment = {}           -- slot_id -> item table
 
+    -- Weapon sets (two configurations, switchable in combat)
+    self.weaponSets = {
+        [1] = { mainHand = nil, offHand = nil },
+        [2] = { mainHand = nil, offHand = nil },
+    }
+    self.activeWeaponSet = 1
+
+    -- Inventory (backpack, unlimited capacity)
+    self.inventory = {}           -- item[] ordered list
+
     -- Spell selections per class
     -- { [classId] = { cantrips = {}, knownSpells = {}, preparedSpells = {}, spellbook = {} } }
     self.spellSelections = {}
@@ -514,9 +524,194 @@ end
 --- Initialize equipment from starting class
 function BCC:initStartingEquipment()
     local startClass = self:getStartingClass()
-    if startClass and startClass.startingEquipment then
-        self.equipment = EquipSlots.fromStartingEquipment(startClass.startingEquipment)
+    if not startClass or not startClass.startingEquipment then return end
+
+    local overflow
+    self.equipment, overflow = EquipSlots.fromStartingEquipment(startClass.startingEquipment)
+
+    -- Populate weaponSets[1] from equipped weapons
+    self.weaponSets = {
+        [1] = { mainHand = nil, offHand = nil },
+        [2] = { mainHand = nil, offHand = nil },
+    }
+    self.activeWeaponSet = 1
+    if self.equipment.right_hand then
+        self.weaponSets[1].mainHand = self.equipment.right_hand
     end
+    -- offHand: shield, secondary weapon, or focus in left_hand (only if not two-handed)
+    local lh = self.equipment.left_hand
+    if lh and (lh.type == "weapon" or lh.type == "shield" or lh.type == "arcane_focus" or lh.type == "holy_symbol") then
+        self.weaponSets[1].offHand = lh
+    end
+
+    -- Non-equippable items (tool, spellbook, gear) go to inventory
+    self.inventory = {}
+    for _, item in ipairs(startClass.startingEquipment) do
+        if item.type == "tool" or item.type == "spellbook" or item.type == "gear" or item.type == "consumable" then
+            self.inventory[#self.inventory + 1] = {
+                id = item.id,
+                name = item.name,
+                type = item.type,
+                weight = item.weight,
+                price = item.price,
+                quantity = item.quantity or 1,
+                stackable = item.stackable,
+            }
+        end
+    end
+    -- Overflow items from equipment slots (e.g. second weapon when main hand is two-handed) go to inventory
+    for _, item in ipairs(overflow or {}) do
+        self.inventory[#self.inventory + 1] = {
+            id = item.id,
+            name = item.name,
+            type = item.type,
+            weight = item.weight,
+            price = item.price,
+            quantity = item.quantity or 1,
+            stackable = item.stackable,
+        }
+    end
+end
+
+-- ============================================================================
+-- Weapon Set Management
+-- ============================================================================
+
+--- Switch active weapon set (1↔2), syncing equipment.right_hand / left_hand
+function BCC:switchWeaponSet()
+    local oldSet = self.activeWeaponSet
+    -- Save current hand slots to old weapon set
+    self.weaponSets[oldSet].mainHand = self.equipment.right_hand
+    self.weaponSets[oldSet].offHand = self.equipment.left_hand
+
+    -- Toggle
+    local newSet = (oldSet == 1) and 2 or 1
+    self.activeWeaponSet = newSet
+
+    -- Load new weapon set into hand slots
+    self.equipment.right_hand = self.weaponSets[newSet].mainHand
+    self.equipment.left_hand = self.weaponSets[newSet].offHand
+end
+
+--- Sync current hand slots into the active weapon set (call after manual equip changes)
+function BCC:syncWeaponSetFromEquipment()
+    local set = self.activeWeaponSet
+    self.weaponSets[set].mainHand = self.equipment.right_hand
+    self.weaponSets[set].offHand = self.equipment.left_hand
+end
+
+-- ============================================================================
+-- Inventory Management
+-- ============================================================================
+
+--- Add an item to inventory (backpack)
+---@param item table {id, name, type, weight?, price?, stackable?, quantity?}
+function BCC:addToInventory(item)
+    -- Stackable: merge with existing
+    if item.stackable then
+        for _, existing in ipairs(self.inventory) do
+            if existing.id == item.id then
+                existing.quantity = (existing.quantity or 1) + (item.quantity or 1)
+                return
+            end
+        end
+    end
+    self.inventory[#self.inventory + 1] = {
+        id = item.id,
+        name = item.name,
+        type = item.type,
+        weight = item.weight,
+        price = item.price,
+        stackable = item.stackable,
+        quantity = item.quantity or 1,
+        description = item.description,
+    }
+end
+
+--- Remove an item from inventory by index
+---@param index number 1-based index
+---@return table|nil removed item
+function BCC:removeFromInventory(index)
+    if index < 1 or index > #self.inventory then return nil end
+    return table.remove(self.inventory, index)
+end
+
+--- Find an inventory item by id
+---@param itemId string
+---@return table|nil item, number|nil index
+function BCC:findInInventory(itemId)
+    for i, item in ipairs(self.inventory) do
+        if item.id == itemId then
+            return item, i
+        end
+    end
+    return nil, nil
+end
+
+--- Unequip item from slot → move to inventory
+---@param slotId string
+function BCC:unequipToInventory(slotId)
+    local item = self.equipment[slotId]
+    if not item then return end
+    self.equipment[slotId] = nil
+    self:addToInventory(item)
+    self:syncWeaponSetFromEquipment()
+end
+
+--- Equip item from inventory to slot (moves old item to inventory if needed)
+--- Handles two-handed weapon logic:
+---   - Equipping two-handed weapon to right_hand → clears left_hand
+---   - Equipping anything to left_hand when right_hand is two-handed → clears right_hand first
+---   - Two-handed weapon cannot go to left_hand (redirects to right_hand)
+---@param inventoryIndex number 1-based
+---@param slotId string target slot
+function BCC:equipFromInventory(inventoryIndex, slotId)
+    local item = self.inventory[inventoryIndex]
+    if not item then return end
+
+    -- Two-handed weapon: always goes to right_hand
+    if item.type == "weapon" and item.id then
+        local wdata = WeaponsData[item.id]
+        if wdata and wdata.twoHanded then
+            slotId = "right_hand"
+        end
+    end
+
+    -- If equipping to left_hand and right_hand has a two-handed weapon, clear right_hand first
+    if slotId == "left_hand" then
+        local rh = self.equipment.right_hand
+        if rh and rh.type == "weapon" and rh.id then
+            local rhData = WeaponsData[rh.id]
+            if rhData and rhData.twoHanded then
+                self:addToInventory(rh)
+                self.equipment.right_hand = nil
+            end
+        end
+    end
+
+    -- If slot occupied, move old item to inventory first
+    local old = self.equipment[slotId]
+    if old then
+        self:addToInventory(old)
+    end
+
+    -- Remove from inventory and equip
+    table.remove(self.inventory, inventoryIndex)
+    self.equipment[slotId] = item
+
+    -- Two-handed weapon in right_hand: clear left_hand
+    if item.type == "weapon" and slotId == "right_hand" and item.id then
+        local wdata = WeaponsData[item.id]
+        if wdata and wdata.twoHanded then
+            local lh = self.equipment.left_hand
+            if lh then
+                self:addToInventory(lh)
+                self.equipment.left_hand = nil
+            end
+        end
+    end
+
+    self:syncWeaponSetFromEquipment()
 end
 
 -- ============================================================================
@@ -634,10 +829,51 @@ function BCC:recalculate()
     hp = math.max(hp, 1)
     comp.hp = hp
 
-    -- 6. AC
+    -- 6. AC (PHB5R complete rules)
+    -- armorProficiencies computed later in §11, we need it early here
+    -- Pre-compute armor profs for AC/speed checks
+    local armorProfsEarly = {}
+    for clIdx, cl in ipairs(self.classLevels) do
+        local cd = Classes.get(cl.classId)
+        if cd then
+            if clIdx == 1 then
+                for _, ap in ipairs(cd.armorProficiencies or {}) do
+                    armorProfsEarly[ap] = true
+                end
+            else
+                for _, ap in ipairs(cd.multiclassProficiencies or {}) do
+                    if ap == "light" or ap == "medium" or ap == "heavy" or ap == "shields" then
+                        armorProfsEarly[ap] = true
+                    end
+                end
+            end
+            if cl.subclassId then
+                local sub = Classes.getSubclass(cl.classId, cl.subclassId)
+                if sub and sub.bonusProficiencies then
+                    for _, bp in ipairs(sub.bonusProficiencies) do
+                        armorProfsEarly[bp] = true
+                    end
+                end
+            end
+        end
+    end
+    -- Feats that grant armor training
+    for _, feat in ipairs(self.feats) do
+        local fd = Feats.get and Feats.get(feat.featId)
+        if fd and fd.effects then
+            for _, eff in ipairs(fd.effects) do
+                if eff.type == "armor_proficiency" then
+                    armorProfsEarly[eff.value] = true
+                end
+            end
+        end
+    end
+
     local ac = 10 + mods[2] -- base unarmored
     local torso = self.equipment and self.equipment.torso
+    local wearingArmor = false
     if torso and torso.acBase then
+        wearingArmor = true
         local maxDex = torso.acMaxDex
         local dexBonus = mods[2]
         if maxDex and maxDex >= 0 then
@@ -645,20 +881,32 @@ function BCC:recalculate()
         end
         ac = torso.acBase + dexBonus
     end
+
+    -- Shield AC bonus (only if proficient with shields)
     local leftHand = self.equipment and self.equipment.left_hand
     if leftHand and leftHand.acBonus then
-        ac = ac + leftHand.acBonus
+        if armorProfsEarly["shields"] then
+            ac = ac + leftHand.acBonus
+        end
+        -- Without shield proficiency: shield still occupies slot but gives no AC
     end
-    -- Fighting style defense bonus
+
+    -- Fighting style defense bonus (only when wearing armor)
     for _, b in ipairs(self.bonuses) do
         if b.category == "ac" then
-            ac = ac + (b.value or 0)
+            if b.key == "fighting_style_defense" then
+                if wearingArmor then
+                    ac = ac + (b.value or 0)
+                end
+            else
+                ac = ac + (b.value or 0)
+            end
         end
     end
     comp.ac = ac
 
     -- 7. Speed
-    comp.speed = 6 -- default 30ft
+    comp.speed = 6 -- default 30ft (6 tiles)
     if speciesData then
         comp.speed = speciesData.speed or 6
     end
@@ -671,6 +919,12 @@ function BCC:recalculate()
                     comp.speed = trait.speedOverride
                 end
             end
+        end
+    end
+    -- Heavy armor strength requirement penalty: -2 tiles (-10ft) if STR too low
+    if torso and torso.strRequirement then
+        if abilities[1] < torso.strRequirement then
+            comp.speed = math.max(comp.speed - 2, 1)
         end
     end
 
@@ -705,13 +959,13 @@ function BCC:recalculate()
     for _, b in ipairs(self.bonuses) do
         if b.category == "proficiency" and type(b.key) == "string" then
             local skill = b.key:match("^skill_(.+)$")
-            if skill then
+            if skill and not skill:match("_count$") then
                 skillProficiencies[skill] = true
             end
         end
         if b.category == "expertise" and type(b.key) == "string" then
             local skill = b.key:match("^skill_(.+)$")
-            if skill then
+            if skill and not skill:match("_count$") then
                 skillExpertise[skill] = true
             end
         end
@@ -884,6 +1138,7 @@ function BCC:recalculate()
                                 featuresList[#featuresList + 1] = {
                                     id = fid,
                                     name = feat.name,
+                                    description = feat.description,
                                     classId = cl.classId,
                                     level = lv,
                                 }
@@ -901,6 +1156,7 @@ function BCC:recalculate()
                             featuresList[#featuresList + 1] = {
                                 id = sf.id,
                                 name = sf.name,
+                                description = sf.description,
                                 classId = cl.classId,
                                 subclassId = cl.subclassId,
                                 level = sf.level,
@@ -1390,6 +1646,10 @@ function BCC:toBattleTemplate()
     template.equippedWeapons = c.equippedWeapons
     template.weaponMasteries = c.weaponMasteries
 
+    -- Weapon sets for combat switching
+    template.weaponSets = self.weaponSets
+    template.activeWeaponSet = self.activeWeaponSet
+
     return template
 end
 
@@ -1776,6 +2036,9 @@ function BCC:serialize()
         freeSkillChoices = self.freeSkillChoices,
         expertiseChoices = self.expertiseChoices,
         equipment = self.equipment,
+        weaponSets = self.weaponSets,
+        activeWeaponSet = self.activeWeaponSet,
+        inventory = self.inventory,
         spellSelections = self.spellSelections,
         hpChoices = self.hpChoices,
         fightingStyle = self.fightingStyle,
@@ -1811,6 +2074,12 @@ function BCC.Deserialize(data)
     self.freeSkillChoices = data.freeSkillChoices or {}
     self.expertiseChoices = data.expertiseChoices or {}
     self.equipment = data.equipment or {}
+    self.weaponSets = data.weaponSets or {
+        [1] = { mainHand = nil, offHand = nil },
+        [2] = { mainHand = nil, offHand = nil },
+    }
+    self.activeWeaponSet = data.activeWeaponSet or 1
+    self.inventory = data.inventory or {}
     self.spellSelections = data.spellSelections or {}
     -- 数据迁移: 旧存档的法术书施法者(法师)没有 spellbook 字段
     for classId, sel in pairs(self.spellSelections) do
@@ -1833,8 +2102,64 @@ function BCC.Deserialize(data)
     self.bonuses = data.bonuses or {}
     self.computed = nil
 
+    -- 数据迁移: 修复双手武器同时占用左右手的错误数据
+    self:_fixTwoHandedConflicts()
+
     self:recalculate()
     return self
+end
+
+--- 修复双手武器冲突: 修复两个武器组 + 装备一致性
+function BCC:_fixTwoHandedConflicts()
+    if not self.equipment or not self.weaponSets then return end
+
+    -- Safety: 如果当前武器组为空但装备栏有物品, 先同步到武器组
+    local activeIdx = self.activeWeaponSet or 1
+    local activeSet = self.weaponSets[activeIdx]
+    if activeSet and not activeSet.mainHand and not activeSet.offHand then
+        if self.equipment.right_hand or self.equipment.left_hand then
+            activeSet.mainHand = self.equipment.right_hand
+            activeSet.offHand = self.equipment.left_hand
+        end
+    end
+
+    local dirty = false
+
+    -- 修复两个武器组的双手武器冲突
+    for setIdx = 1, 2 do
+        local ws = self.weaponSets[setIdx]
+        if not ws then
+            self.weaponSets[setIdx] = { mainHand = nil, offHand = nil }
+        else
+            -- Case 1: 主手是双手武器 → 副手应为空
+            if ws.mainHand and ws.mainHand.type == "weapon" and ws.mainHand.id then
+                local mhData = WeaponsData[ws.mainHand.id]
+                if mhData and mhData.twoHanded and ws.offHand then
+                    self:addToInventory(ws.offHand)
+                    ws.offHand = nil
+                    dirty = true
+                end
+            end
+            -- Case 2: 副手是双手武器 → 不合法位置, 移到背包
+            if ws.offHand and ws.offHand.type == "weapon" and ws.offHand.id then
+                local ohData = WeaponsData[ws.offHand.id]
+                if ohData and ohData.twoHanded then
+                    self:addToInventory(ws.offHand)
+                    ws.offHand = nil
+                    dirty = true
+                end
+            end
+        end
+    end
+
+    -- 将修复后的当前武器组同步回装备栏
+    if dirty then
+        local set = self.weaponSets[self.activeWeaponSet]
+        if set then
+            self.equipment.right_hand = set.mainHand
+            self.equipment.left_hand = set.offHand
+        end
+    end
 end
 
 -- ============================================================================

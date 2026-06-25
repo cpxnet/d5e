@@ -19,6 +19,7 @@ function AIControllerComp.new(strategyId)
         strategyId = strategyId or "default",
         state = {},           -- AI 内部状态（预留扩展）
         _planned = false,     -- 本回合是否已规划
+        _plannedRound = nil,  -- 上次规划时的轮次编号（用于跨轮次重置 _planned）
         _reactionInit = false, -- 反应订阅是否已初始化
         owner = nil,          -- Entity 引用（addComponent 时设置）
     }
@@ -37,9 +38,20 @@ function AIControllerComp.new(strategyId)
         end
 
         -- 只在自己的回合行动
+        -- 注意：AICommandSource 只在 activeEntity 就是该实体时调用其 collectCommands，
+        -- 所以此分支永远不会触发，_planned 不能依赖这里重置。
         if activeEntity.instanceId ~= self.owner.instanceId then
-            self._planned = false  -- 不是自己的回合时重置规划标志
             return {}
+        end
+
+        -- 每轮次只规划一次：轮次变化时重置规划标志
+        -- （原来依赖"不同实体调用"来重置，但 AICommandSource 架构下永远不会触发）
+        local currentRound = world.turnManager:getRoundNumber()
+        if self._plannedRound ~= currentRound then
+            self._planned = false
+            self._plannedRound = currentRound
+            print(string.format("[AICtrl] %s 新轮次(round=%d)，重置规划标志",
+                self.owner.name or "?", currentRound))
         end
 
         -- 每回合只规划一次

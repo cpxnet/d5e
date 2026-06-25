@@ -137,4 +137,115 @@ function SpawnAdapter.assign(encounter, map)
     }
 end
 
+--- 将波次数据展开为角色 ID 列表
+--- 每个 monster {id, count} 展开为 count 个 charId
+---@param wave table 单个波次 { spawnPoint, spawnRound, monsters }
+---@return string[] charIds 展开后的角色 ID 列表
+local function expandWaveMonsters(wave)
+    local ids = {}
+    if not wave.monsters then return ids end
+    for _, m in ipairs(wave.monsters) do
+        for _ = 1, (m.count or 1) do
+            table.insert(ids, m.id)
+        end
+    end
+    return ids
+end
+
+--- 分配波次系统遭遇战中所有角色到地图出生点
+--- 支持 v2 enemyWaves 格式；若检测到 v1 格式自动回退到 assign()
+---
+---@param encounter table encounters.lua 中的遭遇战数据
+---@param map table maps.lua 中的地图数据
+---@param playerCharIds string[] 实际参战的玩家角色 ID 列表
+---@return table result
+---   result.playerPlacements = { {charId, x, y}, ... }
+---   result.initialEnemyPlacements = { {charId, x, y}, ... }  -- round 0 的敌人
+---   result.pendingWaves = { {spawnRound, placements={{charId,x,y},...}}, ... }  -- 延迟波次
+function SpawnAdapter.assignWaves(encounter, map, playerCharIds)
+    -- v1 回退：仍优先使用外部传入的 playerCharIds
+    if not encounter.enemyWaves then
+        local occupied = {}
+        local cols = map.cols or 10
+        local rows = map.rows or 14
+
+        -- 玩家：优先使用参数传入的 playerCharIds，否则回退到 encounter.playerParty
+        local pIds = playerCharIds and #playerCharIds > 0
+            and playerCharIds or (encounter.playerParty or {})
+        local playerPlacements = assignToSpawns(pIds, map.playerSpawns, occupied, cols, rows)
+
+        -- 敌人：沿用 encounter.enemyParty
+        local enemyPlacements = assignToSpawns(
+            encounter.enemyParty or {},
+            map.enemySpawns, occupied, cols, rows
+        )
+
+        return {
+            playerPlacements = playerPlacements,
+            initialEnemyPlacements = enemyPlacements,
+            pendingWaves = {},
+        }
+    end
+
+    local occupied = {}
+    local cols = map.cols or 10
+    local rows = map.rows or 14
+
+    -- 1) 分配玩家
+    local playerPlacements = assignToSpawns(
+        playerCharIds,
+        map.playerSpawns,
+        occupied,
+        cols, rows
+    )
+
+    -- 2) 分拣波次：round 0 = 初始，>0 = 延迟
+    local initialEnemyPlacements = {}
+    local pendingWaves = {}
+
+    for _, wave in ipairs(encounter.enemyWaves) do
+        local charIds = expandWaveMonsters(wave)
+        if #charIds == 0 then goto continue end
+
+        -- 确定该波次使用的出生点：仅使用 spawnPoint 指定的那个点
+        -- 多余怪物通过 BFS 在该点附近寻找空格，不会散布到其他出生点
+        local spIdx = wave.spawnPoint or 1
+        local spawns = {}
+        if map.enemySpawns and map.enemySpawns[spIdx] then
+            table.insert(spawns, map.enemySpawns[spIdx])
+        elseif map.enemySpawns and #map.enemySpawns > 0 then
+            -- spawnPoint 越界时回退到第一个出生点
+            table.insert(spawns, map.enemySpawns[1])
+        end
+
+        local round = wave.spawnRound or 0
+
+        if round == 0 then
+            -- 立即放置
+            local placements = assignToSpawns(charIds, spawns, occupied, cols, rows)
+            for _, p in ipairs(placements) do
+                table.insert(initialEnemyPlacements, p)
+            end
+        else
+            -- 延迟波次：预计算出生点但不标记 occupied（战斗时再标记）
+            local wavePlacements = assignToSpawns(charIds, spawns, {}, cols, rows)
+            table.insert(pendingWaves, {
+                spawnRound = round,
+                placements = wavePlacements,
+            })
+        end
+
+        ::continue::
+    end
+
+    -- 延迟波次按回合排序
+    table.sort(pendingWaves, function(a, b) return a.spawnRound < b.spawnRound end)
+
+    return {
+        playerPlacements = playerPlacements,
+        initialEnemyPlacements = initialEnemyPlacements,
+        pendingWaves = pendingWaves,
+    }
+end
+
 return SpawnAdapter

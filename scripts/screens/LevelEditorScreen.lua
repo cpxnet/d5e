@@ -62,11 +62,69 @@ local state_ = {
     editingEnc = nil,         -- 正在编辑的遭遇数据（深拷贝）
     -- 验证
     saveErrors = nil,         -- string[]|nil 保存时的验证错误
+    -- 网格画布 ScrollView 引用 & 中键拖拽
+    gridScrollView = nil,     -- ScrollView 实例引用
+    midDrag = false,          -- 中键拖拽中
+    midDragStartX = 0,        -- 中键按下时鼠标 X
+    midDragStartY = 0,        -- 中键按下时鼠标 Y
+    midDragScrollX = 0,       -- 中键按下时滚动位置 X
+    midDragScrollY = 0,       -- 中键按下时滚动位置 Y
+    midDragMoved = false,     -- 中键按下后是否有移动（区分单击/拖拽）
 }
 
 -- ============================================================================
 -- 工具类
 -- ============================================================================
+
+--- 数值步进器（替代 UI.Stepper，后者是进度指示器不是数值输入）
+---@param opts {value:number, min:number, max:number, step:number, onChange:fun(value:number)}
+local function NumericStepper(opts)
+    local val = opts.value or 0
+    local lo = opts.min or 0
+    local hi = opts.max or 100
+    local stp = opts.step or 1
+    local cb = opts.onChange
+    return UI.Panel {
+        flexDirection = "row",
+        alignItems = "center",
+        gap = 4,
+        height = 28,
+        children = {
+            UI.Button {
+                text = "-",
+                variant = "secondary",
+                width = 28, height = 28,
+                fontSize = 14,
+                paddingLeft = 0, paddingRight = 0,
+                onClick = function()
+                    local nv = math.max(lo, val - stp)
+                    if cb then cb(nv) end
+                end,
+            },
+            UI.Panel {
+                width = 40, height = 28,
+                justifyContent = "center",
+                alignItems = "center",
+                backgroundColor = C.BG_LIGHT,
+                borderRadius = 4,
+                children = {
+                    UI.Label { text = tostring(val), fontSize = 12, fontColor = C.TEXT },
+                },
+            },
+            UI.Button {
+                text = "+",
+                variant = "secondary",
+                width = 28, height = 28,
+                fontSize = 14,
+                paddingLeft = 0, paddingRight = 0,
+                onClick = function()
+                    local nv = math.min(hi, val + stp)
+                    if cb then cb(nv) end
+                end,
+            },
+        },
+    }
+end
 
 --- 深拷贝 table
 local function deepCopy(orig)
@@ -204,10 +262,19 @@ local function validateEncounter(encData)
     if not encData.mapId or encData.mapId == "" or not maps[encData.mapId] then
         table.insert(errors, "必须选择有效地图")
     end
-    if not encData.playerParty or #encData.playerParty == 0 then
-        table.insert(errors, "玩家阵容至少需要 1 个角色")
-    end
-    if not encData.enemyParty or #encData.enemyParty == 0 then
+    -- v2 波次格式
+    if encData.enemyWaves then
+        if #encData.enemyWaves == 0 then
+            table.insert(errors, "敌方阵容至少需要 1 个波次")
+        else
+            for wi, wave in ipairs(encData.enemyWaves) do
+                if not wave.monsters or #wave.monsters == 0 then
+                    table.insert(errors, string.format("波次 %d 至少需要 1 个怪物", wi))
+                end
+            end
+        end
+    -- v1 旧格式兼容
+    elseif not encData.enemyParty or #encData.enemyParty == 0 then
         table.insert(errors, "敌方阵容至少需要 1 个角色")
     end
     return #errors == 0, errors
@@ -254,8 +321,18 @@ end
 
 --- 遭遇列表项
 local function EncounterListItem(encId, encData, isSelected)
-    local playerCount = encData.playerParty and #encData.playerParty or 0
-    local enemyCount = encData.enemyParty and #encData.enemyParty or 0
+    -- v2 波次格式
+    local waveCount = encData.enemyWaves and #encData.enemyWaves or 0
+    local recPlayers = encData.recommendedPlayers or 0
+    local subtitle
+    if waveCount > 0 then
+        subtitle = string.format("推荐%d人 | %d波", recPlayers, waveCount)
+    else
+        -- v1 旧格式兼容
+        local playerCount = encData.playerParty and #encData.playerParty or 0
+        local enemyCount = encData.enemyParty and #encData.enemyParty or 0
+        subtitle = string.format("%dv%d", playerCount, enemyCount)
+    end
     return UI.Panel {
         width = "100%",
         backgroundColor = isSelected and C.TAB_ACTIVE or C.BG_MID,
@@ -275,7 +352,7 @@ local function EncounterListItem(encId, encData, isSelected)
                 fontColor = isSelected and {255,255,255,255} or C.TEXT,
             },
             UI.Label {
-                text = string.format("%dv%d", playerCount, enemyCount),
+                text = subtitle,
                 fontSize = 10,
                 fontColor = isSelected and {200,200,200,255} or C.TEXT_DIM,
             },
@@ -296,6 +373,7 @@ local TOOLS = {
     { id = "special_bush",     label = "灌木",  group = "special" },
     { id = "special_boulder",  label = "巨石",  group = "special" },
     { id = "special_altar",    label = "祭坛",  group = "special" },
+    { id = "toggle_passable",  label = "通行切换", group = "special" },
     { id = "eraser",           label = "橡皮擦", group = "eraser" },
 }
 
@@ -409,27 +487,40 @@ local function applyToolToCell(x, y)
         if not m.environment.specialTiles then m.environment.specialTiles = {} end
         local idx = findSpecialTileIndex(m.environment.specialTiles, x, y)
         if idx then
-            m.environment.specialTiles[idx] = { x = x, y = y, type = "bush", effect = "half_cover" }
+            m.environment.specialTiles[idx] = { x = x, y = y, type = "bush", effect = "half_cover", blocksPath = true }
         else
-            table.insert(m.environment.specialTiles, { x = x, y = y, type = "bush", effect = "half_cover" })
+            table.insert(m.environment.specialTiles, { x = x, y = y, type = "bush", effect = "half_cover", blocksPath = true })
         end
     elseif tool == "special_boulder" then
         if not m.environment then m.environment = { specialTiles = {} } end
         if not m.environment.specialTiles then m.environment.specialTiles = {} end
         local idx = findSpecialTileIndex(m.environment.specialTiles, x, y)
         if idx then
-            m.environment.specialTiles[idx] = { x = x, y = y, type = "boulder", effect = "three_quarter_cover" }
+            m.environment.specialTiles[idx] = { x = x, y = y, type = "boulder", effect = "three_quarter_cover", blocksPath = true }
         else
-            table.insert(m.environment.specialTiles, { x = x, y = y, type = "boulder", effect = "three_quarter_cover" })
+            table.insert(m.environment.specialTiles, { x = x, y = y, type = "boulder", effect = "three_quarter_cover", blocksPath = true })
         end
     elseif tool == "special_altar" then
         if not m.environment then m.environment = { specialTiles = {} } end
         if not m.environment.specialTiles then m.environment.specialTiles = {} end
         local idx = findSpecialTileIndex(m.environment.specialTiles, x, y)
         if idx then
-            m.environment.specialTiles[idx] = { x = x, y = y, type = "altar", effect = "dark_pulse" }
+            m.environment.specialTiles[idx] = { x = x, y = y, type = "altar", effect = "dark_pulse", blocksPath = true }
         else
-            table.insert(m.environment.specialTiles, { x = x, y = y, type = "altar", effect = "dark_pulse" })
+            table.insert(m.environment.specialTiles, { x = x, y = y, type = "altar", effect = "dark_pulse", blocksPath = true })
+        end
+    elseif tool == "toggle_passable" then
+        -- 切换特殊物件的 blocksPath 属性
+        if m.environment and m.environment.specialTiles then
+            local idx = findSpecialTileIndex(m.environment.specialTiles, x, y)
+            if idx then
+                local tile = m.environment.specialTiles[idx]
+                if tile.blocksPath == false then
+                    tile.blocksPath = true
+                else
+                    tile.blocksPath = false
+                end
+            end
         end
     elseif tool == "eraser" then
         -- 清除出生点
@@ -480,6 +571,10 @@ local function getCellOverlay(mapData, x, y)
             if tile.type == "bush" then abbr = "B"
             elseif tile.type == "boulder" then abbr = "R"
             elseif tile.type == "altar" then abbr = "A"
+            end
+            -- 可通行的物件用浅色 + 后缀区分
+            if tile.blocksPath == false then
+                return abbr .. "·", {120, 180, 120, 255}
             end
             return abbr, C.SPECIAL_TILE
         end
@@ -590,11 +685,13 @@ local function BuildGridCanvas()
         })
     end
 
-    return UI.ScrollView {
+    local sv = UI.ScrollView {
         flexGrow = 1,
         flexBasis = 0,
         scrollX = true,
         scrollY = true,
+        showScrollbar = true,
+        scrollbarInteractive = true,
         padding = 8,
         children = {
             UI.Panel {
@@ -602,6 +699,8 @@ local function BuildGridCanvas()
             },
         },
     }
+    state_.gridScrollView = sv
+    return sv
 end
 
 -- ============================================================================
@@ -651,10 +750,10 @@ local function BuildMapPropertyPanel()
 
             -- 列数
             UI.Label { text = "列数", fontSize = 11, fontColor = C.TEXT_DIM },
-            UI.Stepper {
+            NumericStepper {
                 value = m.cols or 10,
                 min = 3, max = 50, step = 1,
-                onChange = function(self, val)
+                onChange = function(val)
                     m.cols = val
                     trimOutOfBounds(m)
                     rebuildUI()
@@ -663,10 +762,10 @@ local function BuildMapPropertyPanel()
 
             -- 行数
             UI.Label { text = "行数", fontSize = 11, fontColor = C.TEXT_DIM },
-            UI.Stepper {
+            NumericStepper {
                 value = m.rows or 14,
                 min = 3, max = 50, step = 1,
-                onChange = function(self, val)
+                onChange = function(val)
                     m.rows = val
                     trimOutOfBounds(m)
                     rebuildUI()
@@ -946,6 +1045,236 @@ local function BuildPartyEditor(partyKey, teamFilter, label, labelColor)
 end
 
 -- ============================================================================
+-- 遭遇编辑 — 波次列表编辑器
+-- ============================================================================
+
+--- 构建敌方怪物选项列表（缓存友好）
+local function getEnemyOptions()
+    local opts = {}
+    for cid, cdata in pairs(characters) do
+        if cdata.team == "enemy" then
+            table.insert(opts, {
+                value = cid,
+                label = string.format("%s (Lv%d)", cdata.name, cdata.level or 0),
+            })
+        end
+    end
+    table.sort(opts, function(a, b) return a.label < b.label end)
+    return opts
+end
+
+--- 构建单个波次内的怪物行
+---@param wave table        当前波次数据
+---@param mi number         怪物行索引
+---@param enemyOpts table   下拉选项
+local function BuildMonsterRow(wave, mi, enemyOpts)
+    local m = wave.monsters[mi]
+    return UI.Panel {
+        flexDirection = "row",
+        alignItems = "center",
+        gap = 6,
+        children = {
+            -- 怪物类型下拉
+            UI.Panel {
+                flexGrow = 1,
+                flexShrink = 1,
+                children = {
+                    UI.Dropdown {
+                        options = enemyOpts,
+                        value = m.id,
+                        placeholder = "选择怪物...",
+                        fontSize = 11,
+                        onChange = function(self, val)
+                            if val and val ~= "" then
+                                m.id = val
+                            end
+                        end,
+                    },
+                },
+            },
+            -- 数量
+            UI.Label { text = "x", fontSize = 11, fontColor = C.TEXT_DIM },
+            NumericStepper({
+                value = m.count or 1,
+                min = 1, max = 10, step = 1,
+                onChange = function(v)
+                    m.count = v
+                    rebuildUI()
+                end,
+            }),
+            -- 删除按钮
+            UI.Button {
+                text = "X",
+                variant = "danger",
+                width = 24, height = 24,
+                fontSize = 11,
+                paddingLeft = 0, paddingRight = 0,
+                onClick = function()
+                    table.remove(wave.monsters, mi)
+                    rebuildUI()
+                end,
+            },
+        },
+    }
+end
+
+--- 构建单个波次面板
+---@param wi number  波次索引
+local function BuildWavePanel(wi)
+    local enc = state_.editingEnc
+    local wave = enc.enemyWaves[wi]
+    if not wave then return UI.Panel {} end
+
+    -- 出生点上限 = 当前地图的 enemySpawns 数量
+    local maxSpawn = 1
+    if enc.mapId and maps[enc.mapId] then
+        local es = maps[enc.mapId].enemySpawns
+        if es then maxSpawn = math.max(1, #es) end
+    end
+
+    local enemyOpts = getEnemyOptions()
+
+    -- 怪物行列表
+    local monsterRows = {}
+    wave.monsters = wave.monsters or {}
+    for mi = 1, #wave.monsters do
+        table.insert(monsterRows, BuildMonsterRow(wave, mi, enemyOpts))
+    end
+
+    return UI.Panel {
+        width = "100%",
+        backgroundColor = C.BG_LIGHT,
+        borderRadius = 4,
+        padding = 10,
+        gap = 6,
+        marginBottom = 6,
+        children = {
+            -- 波次标题行
+            UI.Panel {
+                flexDirection = "row",
+                alignItems = "center",
+                justifyContent = "space-between",
+                children = {
+                    UI.Label {
+                        text = string.format("波次 %d", wi),
+                        fontSize = 12, fontColor = C.GOLD,
+                    },
+                    UI.Button {
+                        text = "删除波次",
+                        variant = "danger",
+                        height = 22,
+                        fontSize = 10,
+                        paddingLeft = 8, paddingRight = 8,
+                        onClick = function()
+                            table.remove(enc.enemyWaves, wi)
+                            rebuildUI()
+                        end,
+                    },
+                },
+            },
+            -- 出生点 + 出生回合
+            UI.Panel {
+                flexDirection = "row",
+                alignItems = "center",
+                gap = 12,
+                children = {
+                    UI.Panel {
+                        flexDirection = "row", alignItems = "center", gap = 4,
+                        children = {
+                            UI.Label { text = "出生点:", fontSize = 11, fontColor = C.TEXT },
+                            NumericStepper({
+                                value = wave.spawnPoint or 1,
+                                min = 1, max = maxSpawn, step = 1,
+                                onChange = function(v)
+                                    wave.spawnPoint = v
+                                    rebuildUI()
+                                end,
+                            }),
+                        },
+                    },
+                    UI.Panel {
+                        flexDirection = "row", alignItems = "center", gap = 4,
+                        children = {
+                            UI.Label { text = "出生回合:", fontSize = 11, fontColor = C.TEXT },
+                            NumericStepper({
+                                value = wave.spawnRound or 0,
+                                min = 0, max = 99, step = 1,
+                                onChange = function(v)
+                                    wave.spawnRound = v
+                                    rebuildUI()
+                                end,
+                            }),
+                        },
+                    },
+                },
+            },
+            -- 怪物列表
+            UI.Panel {
+                width = "100%",
+                gap = 4,
+                children = monsterRows,
+            },
+            -- 添加怪物按钮
+            UI.Button {
+                text = "+ 添加怪物",
+                variant = "secondary",
+                height = 24,
+                fontSize = 10,
+                onClick = function()
+                    table.insert(wave.monsters, { id = "", count = 1 })
+                    rebuildUI()
+                end,
+            },
+        },
+    }
+end
+
+--- 构建波次列表编辑器（完整面板）
+local function BuildWaveListEditor()
+    local enc = state_.editingEnc
+    if not enc then return UI.Panel {} end
+
+    enc.enemyWaves = enc.enemyWaves or {}
+
+    local wavePanels = {}
+    for wi = 1, #enc.enemyWaves do
+        table.insert(wavePanels, BuildWavePanel(wi))
+    end
+
+    -- 添加波次按钮
+    table.insert(wavePanels, UI.Button {
+        text = "+ 添加波次",
+        variant = "secondary",
+        width = "100%",
+        height = 28,
+        fontSize = 11,
+        onClick = function()
+            table.insert(enc.enemyWaves, {
+                spawnPoint = 1,
+                spawnRound = 0,
+                monsters = { { id = "", count = 1 } },
+            })
+            rebuildUI()
+        end,
+    })
+
+    -- 标题插入到最前面
+    table.insert(wavePanels, 1,
+        UI.Label { text = "敌方波次", fontSize = 13, fontColor = C.DANGER, marginBottom = 4 }
+    )
+
+    return UI.Panel {
+        width = "100%",
+        backgroundColor = C.BG_MID,
+        borderRadius = 4,
+        padding = 12,
+        gap = 4,
+        marginBottom = 8,
+        children = wavePanels,
+    }
+end
+
+-- ============================================================================
 -- 遭遇编辑 — 特殊规则面板
 -- ============================================================================
 
@@ -1000,11 +1329,12 @@ local function BuildSpecialRulesPanel()
             marginTop = 4,
             children = {
                 UI.Label { text = "集会DC:", fontSize = 12, fontColor = C.TEXT, width = 70 },
-                UI.Stepper {
+                NumericStepper {
                     value = rules.covenSpellDC or 14,
                     min = 8, max = 25, step = 1,
-                    onChange = function(self, val)
+                    onChange = function(val)
                         enc.specialRules.covenSpellDC = val
+                        rebuildUI()
                     end,
                 },
             },
@@ -1016,11 +1346,12 @@ local function BuildSpecialRulesPanel()
             marginTop = 4,
             children = {
                 UI.Label { text = "集会距离:", fontSize = 12, fontColor = C.TEXT, width = 70 },
-                UI.Stepper {
+                NumericStepper {
                     value = rules.covenBondRange or 6,
                     min = 1, max = 20, step = 1,
-                    onChange = function(self, val)
+                    onChange = function(val)
                         enc.specialRules.covenBondRange = val
+                        rebuildUI()
                     end,
                 },
             },
@@ -1032,11 +1363,12 @@ local function BuildSpecialRulesPanel()
             marginTop = 4,
             children = {
                 UI.Label { text = "脉冲回合:", fontSize = 12, fontColor = C.TEXT, width = 70 },
-                UI.Stepper {
+                NumericStepper {
                     value = rules.altarPulseRound or 3,
                     min = 1, max = 10, step = 1,
-                    onChange = function(self, val)
+                    onChange = function(val)
                         enc.specialRules.altarPulseRound = val
+                        rebuildUI()
                     end,
                 },
             },
@@ -1169,37 +1501,37 @@ local function BuildEncounterEditPanel()
                 },
             },
 
-            -- 阵容配置
+            -- 推荐人数
             UI.Panel {
                 width = "100%",
-                flexDirection = "row",
-                gap = 12,
+                backgroundColor = C.BG_MID,
+                borderRadius = 4,
+                padding = 12,
+                gap = 4,
                 marginBottom = 8,
                 children = {
-                    -- 玩家阵容
+                    UI.Label { text = "玩家", fontSize = 13, fontColor = C.ACCENT, marginBottom = 4 },
                     UI.Panel {
-                        flexGrow = 1,
-                        flexBasis = 0,
-                        backgroundColor = C.BG_MID,
-                        borderRadius = 4,
-                        padding = 12,
+                        flexDirection = "row",
+                        alignItems = "center",
+                        gap = 8,
                         children = {
-                            BuildPartyEditor("playerParty", "player", "玩家阵容", C.ACCENT),
-                        },
-                    },
-                    -- 敌方阵容
-                    UI.Panel {
-                        flexGrow = 1,
-                        flexBasis = 0,
-                        backgroundColor = C.BG_MID,
-                        borderRadius = 4,
-                        padding = 12,
-                        children = {
-                            BuildPartyEditor("enemyParty", "enemy", "敌方阵容", C.DANGER),
+                            UI.Label { text = "推荐人数:", fontSize = 12, fontColor = C.TEXT, width = 72 },
+                            NumericStepper({
+                                value = enc.recommendedPlayers or 2,
+                                min = 1, max = 4, step = 1,
+                                onChange = function(v)
+                                    enc.recommendedPlayers = v
+                                    rebuildUI()
+                                end,
+                            }),
                         },
                     },
                 },
             },
+
+            -- 敌方波次
+            BuildWaveListEditor(),
 
             -- 特殊规则
             BuildSpecialRulesPanel(),
@@ -1369,8 +1701,8 @@ function rebuildUI()
                     name = "新遭遇",
                     description = "",
                     mapId = "",
-                    playerParty = {},
-                    enemyParty = {},
+                    recommendedPlayers = 2,
+                    enemyWaves = {},
                     specialRules = { covenActive = false },
                 }
                 MapDataStore.SaveEncounter(newId, newEnc)
@@ -1400,14 +1732,23 @@ function rebuildUI()
             m.cols or 0, m.rows or 0, pCount, eCount, sCount)
     elseif not isMapTab and state_.editingEnc then
         local enc = state_.editingEnc
-        local pCount = enc.playerParty and #enc.playerParty or 0
-        local eCount = enc.enemyParty and #enc.enemyParty or 0
+        local waveCount = enc.enemyWaves and #enc.enemyWaves or 0
+        local totalMonsters = 0
+        if enc.enemyWaves then
+            for _, w in ipairs(enc.enemyWaves) do
+                if w.monsters then
+                    for _, m in ipairs(w.monsters) do
+                        totalMonsters = totalMonsters + (m.count or 1)
+                    end
+                end
+            end
+        end
         local mapName = "未选择"
         if enc.mapId and maps[enc.mapId] then
             mapName = maps[enc.mapId].name or enc.mapId
         end
-        statusText = string.format("遭遇: %s | 阵容: %dv%d | 地图: %s",
-            state_.selectedEncId or "?", pCount, eCount, mapName)
+        statusText = string.format("遭遇: %s | 推荐%d人 | %d波 %d怪 | 地图: %s",
+            state_.selectedEncId or "?", enc.recommendedPlayers or 2, waveCount, totalMonsters, mapName)
     end
 
     local root = UI.Panel {
@@ -1443,7 +1784,7 @@ function rebuildUI()
                                 end,
                             },
                             UI.Label {
-                                text = "Level Editor",
+                                text = "关卡编辑器",
                                 fontSize = 18,
                                 fontColor = C.GOLD,
                             },
@@ -1480,7 +1821,7 @@ function rebuildUI()
                                         })
                                     end
                                     table.insert(ch, UI.Label {
-                                        text = "Maps",
+                                        text = "地图",
                                         fontSize = 12,
                                         fontColor = isMapTab and {255,255,255,255} or C.TEXT,
                                     })
@@ -1513,7 +1854,7 @@ function rebuildUI()
                                         })
                                     end
                                     table.insert(ch, UI.Label {
-                                        text = "Encounters",
+                                        text = "遭遇",
                                         fontSize = 12,
                                         fontColor = (not isMapTab) and {255,255,255,255} or C.TEXT,
                                     })
@@ -1660,7 +2001,7 @@ function LevelEditorScreen.Init(params)
             backgroundColor = C.BG_DARK,
             justifyContent = "center", alignItems = "center",
             children = {
-                UI.Label { text = "Loading editor data...", fontSize = 16, fontColor = C.GOLD },
+                UI.Label { text = "正在加载编辑器数据...", fontSize = 16, fontColor = C.GOLD },
             },
         }
         UI.SetRoot(loadingRoot, true)
@@ -1669,10 +2010,84 @@ function LevelEditorScreen.Init(params)
             onDataReady()
         end)
     end
+
+    -- 中键拖拽/复位：订阅引擎输入事件
+    SubscribeToEvent("MouseButtonDown", "HandleEditorMouseDown")
+    SubscribeToEvent("MouseMove", "HandleEditorMouseMove")
+    SubscribeToEvent("MouseButtonUp", "HandleEditorMouseUp")
+end
+
+--- 中键按下：记录起始位置
+---@param eventType string
+---@param eventData MouseButtonDownEventData
+function HandleEditorMouseDown(eventType, eventData)
+    local button = eventData:GetInt("Button")
+    if button ~= MOUSEB_MIDDLE then return end
+    local sv = state_.gridScrollView
+    if not sv then return end
+
+    state_.midDrag = true
+    state_.midDragMoved = false
+    state_.midDragStartX = eventData:GetInt("X")
+    state_.midDragStartY = eventData:GetInt("Y")
+    local sx, sy = sv:GetScroll()
+    state_.midDragScrollX = sx
+    state_.midDragScrollY = sy
+end
+
+--- 中键移动：拖拽滚动
+---@param eventType string
+---@param eventData MouseMoveEventData
+function HandleEditorMouseMove(eventType, eventData)
+    if not state_.midDrag then return end
+    local sv = state_.gridScrollView
+    if not sv then return end
+
+    local dpr = graphics:GetDPR()
+    local mx = eventData:GetInt("X")
+    local my = eventData:GetInt("Y")
+    local dx = (mx - state_.midDragStartX) / dpr
+    local dy = (my - state_.midDragStartY) / dpr
+
+    -- 超过 3 像素阈值视为拖拽
+    if math.abs(dx) > 3 or math.abs(dy) > 3 then
+        state_.midDragMoved = true
+    end
+
+    if state_.midDragMoved then
+        sv:SetScroll(
+            state_.midDragScrollX - dx,
+            state_.midDragScrollY - dy
+        )
+    end
+end
+
+--- 中键释放：如果没有移动则复位到左上角
+---@param eventType string
+---@param eventData MouseButtonUpEventData
+function HandleEditorMouseUp(eventType, eventData)
+    local button = eventData:GetInt("Button")
+    if button ~= MOUSEB_MIDDLE then return end
+
+    if not state_.midDragMoved then
+        -- 单击：复位到左上角
+        local sv = state_.gridScrollView
+        if sv then
+            sv:SetScroll(0, 0)
+        end
+    end
+
+    state_.midDrag = false
+    state_.midDragMoved = false
 end
 
 function LevelEditorScreen.Shutdown()
     state_.isPainting = false
+    state_.midDrag = false
+    state_.gridScrollView = nil
+    UnsubscribeFromEvent("MouseButtonDown")
+    UnsubscribeFromEvent("MouseMove")
+    UnsubscribeFromEvent("MouseButtonUp")
     print("[LevelEditorScreen] 编辑器已卸载")
 end
 

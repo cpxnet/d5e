@@ -1,13 +1,14 @@
 ---============================================================
 --- BccToBattleAdapter - BCC v2 存档 → 旧格式角色数据
---- 将 BCC:toBattleTemplate() 的新格式转换为
---- BattleManager 消费的旧格式（兼容 Characters.lua 工厂输出）
+--- 将 BCC:toBattleTemplate() / characters.lua 的新格式转换为
+--- BattleController 消费的旧格式 charData
 ---============================================================
 
 local DnD = require("DnDRules")
 local spells = require("battle.data.spells")
 local weapons = require("battle.data.weapons")
 local Classes = require("charbuilder.data.classes")
+local DamageTypes = require("battle.data.damage_types")
 
 local Adapter = {}
 
@@ -15,22 +16,8 @@ local Adapter = {}
 local ABILITY_NAMES = { "str", "dex", "con", "int", "wis", "cha" }
 local ABILITY_MOD_NAMES = { "strMod", "dexMod", "conMod", "intMod", "wisMod", "chaMod" }
 
---- 中文伤害类型映射
-local DAMAGE_TYPE_CN = {
-    slashing  = "挥砍",
-    piercing  = "穿刺",
-    bludgeoning = "钝击",
-    fire      = "火焰",
-    cold      = "寒冷",
-    lightning = "闪电",
-    thunder   = "雷鸣",
-    acid      = "酸液",
-    poison    = "毒素",
-    necrotic  = "黯蚀",
-    radiant   = "辐光",
-    force     = "力场",
-    psychic   = "心灵",
-}
+--- 中文伤害类型映射（引用共享模块，PHB5R 正名）
+local DAMAGE_TYPE_CN = DamageTypes.CN
 
 --- 判断新格式法术是否是 AOE 类型
 ---@param spellData table
@@ -52,10 +39,15 @@ local function BuildOldSpellObject(spellId, template)
     end
 
     local obj = {
+        id = spellId,  -- 保留原始 spellId，供 SpellResolver 查找 raw spellData
         name = spellData.name,
         level = spellData.level or 0,
         type = "utility",
-        range = math.floor((spellData.range or 30) / 5), -- 尺 → 格
+        -- 触碰法术(range=0): single/ally 目标→1格相邻；自身辐射型保持0
+        range = (spellData.range == 0 and
+            (spellData.targetType == "single" or spellData.targetType == "ally" or spellData.targetType == "allies"))
+            and 1
+            or math.floor((spellData.range or 30) / 5), -- 尺 → 格
         concentration = spellData.concentration or false,
     }
 
@@ -138,7 +130,16 @@ local function BuildOldSpellObject(spellId, template)
             end
 
         elseif eff.type == "applyCondition" then
-            obj.type = "debuff"
+            -- 根据 targetType 区分增益/减益:
+            -- ally/allies → 友方增益 buff (祝福术、信仰护盾等)
+            -- self → 自身增益 buff (护盾术、法师护甲等)
+            -- single/其他 → 敌方减益 debuff (妖术等)
+            local tt = spellData.targetType
+            if tt == "ally" or tt == "allies" or tt == "self" then
+                obj.type = "buff"
+            else
+                obj.type = "debuff"
+            end
             obj.applyStatus = eff.conditionId or eff.condition
             obj.statusDuration = eff.duration
 
@@ -146,7 +147,16 @@ local function BuildOldSpellObject(spellId, template)
             obj.type = "buff"
 
         elseif eff.type == "utility" then
-            obj.type = "utility"
+            -- 根据 targetType 区分友方/敌方功能法术:
+            -- ally/allies → 友方增益 buff (庇护术、加速术、复生术等)
+            -- self → 自身 (迷踪步等)
+            -- 其他 → 保持 utility
+            local tt = spellData.targetType
+            if tt == "ally" or tt == "allies" then
+                obj.type = "buff"
+            else
+                obj.type = "utility"
+            end
             if eff.utilityType == "teleport" then
                 -- 传送法术: distance(尺) → teleportRange(格)
                 obj.teleportRange = math.floor((eff.distance or 30) / 5)
@@ -256,14 +266,22 @@ local function BuildOldWeaponObject(template)
             end
         end
         obj.properties = table.concat(props, ", ")
+        -- 战斗特性属性（GWF/GWM 判断需要）
+        obj.heavy = weaponData.heavy or false
+        obj.twoHanded = weaponData.twoHanded or false
+        obj.versatile = weaponData.versatile or false
+        obj.ranged = (weaponData.range == "ranged")
+        -- 双持/灵巧属性（从武器模板读取，确保不丢失）
+        obj.light = weaponData.light or false
+        obj.finesse = weaponData.finesse or false
     end
 
     return obj
 end
 
---- 将 BCC toBattleTemplate() 输出转换为 BattleManager 旧格式
----@param template table BCC:toBattleTemplate() 的输出
----@return table 兼容 Characters.lua 工厂输出的角色数据
+--- 将新格式数据转换为 BattleController 消费的旧格式 charData
+---@param template table BCC:toBattleTemplate() 或 characters.lua 条目
+---@return table 旧格式角色数据
 function Adapter.toOldFormat(template)
     local attrs = template.attributes or { 10, 10, 10, 10, 10, 10 }
 
@@ -288,7 +306,8 @@ function Adapter.toOldFormat(template)
         wisMod = math.floor((attrs[5] - 10) / 2),
         chaMod = math.floor((attrs[6] - 10) / 2),
 
-        -- 熟练加值
+        -- 熟练加值（兼容两种字段名）
+        profBonus = template.proficiencyBonus or 2,
         proficiencyBonus = template.proficiencyBonus or 2,
 
         -- 豁免熟练（旧格式使用命名 key）
@@ -364,6 +383,8 @@ function Adapter.toOldFormat(template)
             -- 补充双持相关属性
             wObj.light = ew.light or false
             wObj.finesse = ew.finesse or false
+            wObj.twoHanded = ew.twoHanded or wObj.twoHanded or false
+            wObj.heavy = wObj.heavy or false
             char.weapons[#char.weapons + 1] = wObj
         end
     end
@@ -373,6 +394,67 @@ function Adapter.toOldFormat(template)
 
     -- 武器精通列表
     char.weaponMasteries = template.weaponMasteries or {}
+
+    -- 武器组系统 (P2): 将 BCC weaponSets 转换为旧格式
+    if template.weaponSets then
+        char.weaponSets = {}
+        for setIdx = 1, 2 do
+            local src = template.weaponSets[setIdx]
+            if src then
+                local converted = { mainHand = nil, offHand = nil }
+                -- 主手 (仅限武器类型)
+                if src.mainHand and src.mainHand.id and src.mainHand.type == "weapon" then
+                    local mhTemplate = {
+                        weaponId = src.mainHand.id,
+                        attackBonus = src.mainHand.attackBonus or char.weapons[1] and char.weapons[1].attackMod or 0,
+                        damageDice = src.mainHand.damage or src.mainHand.damageDice,
+                    }
+                    converted.mainHand = BuildOldWeaponObject(mhTemplate)
+                    -- 优先使用 item 对象上的显式属性，否则 BuildOldWeaponObject 已从 weaponData 读取
+                    converted.mainHand.light = src.mainHand.light or converted.mainHand.light or false
+                    converted.mainHand.finesse = src.mainHand.finesse or converted.mainHand.finesse or false
+                    converted.mainHand.twoHanded = src.mainHand.twoHanded or converted.mainHand.twoHanded or false
+                    converted.mainHand.heavy = converted.mainHand.heavy or false
+                end
+                -- 副手
+                if src.offHand and src.offHand.id then
+                    if src.offHand.type == "shield" then
+                        -- 盾牌不可攻击，但记录其存在
+                        converted.offHand = {
+                            id = src.offHand.id,
+                            name = src.offHand.name or "盾牌",
+                            isShield = true,
+                            acBonus = src.offHand.acBonus or 2,
+                        }
+                    elseif src.offHand.type == "weapon" then
+                        -- 副手武器 (仅限武器类型)
+                        local ohTemplate = {
+                            weaponId = src.offHand.id,
+                            attackBonus = src.offHand.attackBonus or 0,
+                            damageDice = src.offHand.damage or src.offHand.damageDice,
+                        }
+                        converted.offHand = BuildOldWeaponObject(ohTemplate)
+                        -- 优先使用 item 对象上的显式属性，否则 BuildOldWeaponObject 已从 weaponData 读取
+                        converted.offHand.light = src.offHand.light or converted.offHand.light or false
+                        converted.offHand.finesse = src.offHand.finesse or converted.offHand.finesse or false
+                        converted.offHand.twoHanded = src.offHand.twoHanded or converted.offHand.twoHanded or false
+                        converted.offHand.heavy = converted.offHand.heavy or false
+                    end
+                    -- arcane_focus / holy_symbol 等非战斗物品不放入武器组
+                end
+                char.weaponSets[setIdx] = converted
+            else
+                char.weaponSets[setIdx] = { mainHand = nil, offHand = nil }
+            end
+        end
+        char.activeWeaponSet = template.activeWeaponSet or 1
+
+        -- 计算当前副手是否可攻击
+        local activeSet = char.weaponSets[char.activeWeaponSet]
+        if activeSet and activeSet.offHand and not activeSet.offHand.isShield then
+            char.offHandWeapon = activeSet.offHand
+        end
+    end
 
     -- 戏法
     char.cantrips = {}
@@ -385,10 +467,48 @@ function Adapter.toOldFormat(template)
 
     -- 法术
     char.spells = {}
+    local addedSpellIds = {}  -- 去重: 种族法术和已准备法术可能重叠
     for _, spellId in ipairs(template.knownSpells or {}) do
         local obj = BuildOldSpellObject(spellId, template)
         if obj then
             char.spells[#char.spells + 1] = obj
+            addedSpellIds[spellId] = true
+        end
+    end
+
+    -- 种族/血统法术 (lineageSpells): 每天一次免费施放 (不消耗法术位)
+    if template.lineageSpells then
+        -- 种族施法属性可能与职业不同, 优先使用种族施法属性
+        local lineageAbility = template.lineageSpellAbility
+        local lineageTemplate = {}
+        for k, v in pairs(template) do lineageTemplate[k] = v end
+        if lineageAbility then
+            local abilIdx = ({int=4, wis=5, cha=6, str=1, dex=2, con=3})[lineageAbility:lower()]
+            local abilVal = abilIdx and attrs[abilIdx] or 10
+            local abilMod = math.floor((abilVal - 10) / 2)
+            local prof = template.proficiencyBonus or 2
+            lineageTemplate.spellAttackMod = abilMod + prof
+            lineageTemplate.spellSaveDC = 8 + abilMod + prof
+        end
+
+        for _, entry in ipairs(template.lineageSpells) do
+            local spellId = entry.spellId
+            if spellId and not addedSpellIds[spellId] then
+                if entry.type == "cantrip" then
+                    local obj = BuildOldSpellObject(spellId, lineageTemplate)
+                    if obj then
+                        char.cantrips[#char.cantrips + 1] = obj
+                        addedSpellIds[spellId] = true
+                    end
+                else
+                    local obj = BuildOldSpellObject(spellId, lineageTemplate)
+                    if obj then
+                        obj.atWill = true  -- 种族法术每天免费施放一次
+                        char.spells[#char.spells + 1] = obj
+                        addedSpellIds[spellId] = true
+                    end
+                end
+            end
         end
     end
 

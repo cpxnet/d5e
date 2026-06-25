@@ -2,7 +2,7 @@
 
 > **用途**: 记录法术电子化适配中的难点、不适合 CRPG 的法术、以及表现层建议
 > **参考**: `docs/[ref]35_spell_table.md`（300+ DnD 5e 法术清单）
-> **最后更新**: 2026-03-04
+> **最后更新**: 2026-03-27
 
 ---
 
@@ -188,44 +188,65 @@
 
 ### 3.1 targetType 缺少"敌方多目标"
 
-**问题**: 当前 targetType 有 `"allies"`（多个友方）但没有 `"enemies"`（多个敌方）。Bane、Hold Person 等需要选择多个敌方目标的法术无法精确表达。
+**状态**: 延后实现（当前无法术需要此 targetType）
 
-**建议**: 添加 `"enemies"` targetType，行为类似 `"allies"` 但选择敌方实体。
+**问题**: 当前 targetType 有 `"allies"`（多个友方）但没有 `"enemies"`（多个敌方）。Bane 等需要选择多个敌方目标的法术无法精确表达。
+
+**现状**: Hold Person 升环多目标通过 `upcast.extraTargetsPerLevel` 实现，不依赖 `"enemies"` targetType。Bane 法术尚未实现，等到实现时再添加此 targetType。
+
+**建议**: 未来实现 Bane 等法术时，添加 `"enemies"` targetType 并在目标选择 UI 和 AI 层支持。
 
 ### 3.2 damage 只支持双伤害类型
 
-**问题**: 当前 `onFail` 仅支持 `damage` 和 `damage2` 两个伤害字段。如果有三种以上伤害类型的法术，需要扩展。
+**状态**: ✅ 已解决（架构层面）
 
-**建议**: 将 `damage` 改为 `damages` 数组格式：
-```lua
-onFail = {
-    damages = {
-        { count = 2, sides = 8, bonus = 0, type = "bludgeoning" },
-        { count = 4, sides = 6, bonus = 0, type = "cold" },
-    },
-}
-```
-需同步修改 SpellResolver 的处理逻辑。
+**现状**: `DamageStep` 已接受 `damages[]` 数组格式（支持任意多种伤害类型）。`SpellResolver` 在解析 `savingThrow` 和 `spellAttack` 效果时，内部将 `damage` + `damage2` 转换为 `damages[]` 数组再传入 `DamageStep`。
+
+**数据层保留 damage/damage2 的原因**: 简洁，且 PHB 2024 中没有三种以上伤害类型的法术。如未来需要，只需在 `spells.lua` 中直接用 `damages[]` 格式，`SpellResolver` 已具备处理能力。
 
 ### 3.3 1d4 bonus 被简化为固定值
 
-**问题**: Bless 的 +1d4 被简化为 +2，Bane 也是。这在概率上有差异（1d4 平均 2.5，但有方差）。
+**状态**: ✅ 已解决
 
-**建议**: 短期可接受。长期如果需要精确掷骰，可以在 Context 中增加 `pendingDice` 数组，由 Step 执行时统一掷骰。
+**现状**: `BlessedCondition` 已改为真实 1d4 掷骰（`ctx.rng:roll(4)` 或 `math.random(1, 4)`），同时影响攻击检定和豁免检定。不再使用固定 +2。
+
+**代码位置**: `scripts/battle/condition/conditions/BlessedCondition.lua:25-35`
 
 ### 3.4 repeatSave 未完全实现
 
-**问题**: `repeatSave = true` 标记了"每回合结束可重骰豁免"，但具体逻辑需要在对应的 Condition 的 `onTurnEnd()` 中实现。当前 ParalyzedCondition 没有处理 repeatSave。
+**状态**: ✅ 已解决
 
-**建议**: 在 ConditionBase 中增加通用的 `repeatSave` 支持：如果创建 Condition 时带有 `repeatSave` 参数，自动在 `onTurnEnd()` 中调度一个 SavingThrowStep。
+**实现方案**: 通用 repeatSave 机制，无需修改各 Condition 子类。
+
+**数据流**:
+1. `spells.lua` 中标记 `repeatSave = true`（如 hold_person、hold_monster）
+2. `SpellResolver._resolveSavingThrow` 在豁免失败施加状态时，将 `{ability, dcAbility}` 附加到 `ApplyConditionStep` 的 params
+3. `ApplyConditionStep` 将 `repeatSave` 数据存储到 Condition 实例上
+4. `EndTurnStep` 在回合结束时遍历实体的所有 Condition，对带有 `repeatSave` 的条件自动调度 `SavingThrowStep`
+5. 豁免成功 → 调度 `RemoveConditionStep` 移除该 Condition
+
+**涉及文件**:
+- `SpellResolver.lua` — 传递 repeatSave 数据
+- `ApplyConditionStep.lua` — 存储 repeatSave 到 condition 实例
+- `EndTurnStep.lua` — 回合结束时调度重骰豁免
 
 ### 3.5 requiresHit 的效果链接
 
-**问题**: Ray of Frost 的 `applyCondition` 带有 `requiresHit = true`，表示仅在前面的 spellAttack 命中时触发。但当前 SpellResolver 按顺序处理 effects，不会自动检查前面的攻击是否命中。
+**状态**: ✅ 已解决
 
-**现状**: 这个字段在 SpellResolver 中未被完整处理。当前的 Ray of Frost 实际上是攻击和减速独立处理的。
+**实现方案**: SpellResolver 预扫描 + AttackStep onHit 回调。
 
-**建议**: 增加 effect 间的依赖标记，或在 SpellResolver 中跟踪前面攻击的结果。
+**数据流**:
+1. `SpellResolver.resolve()` 预扫描 effects，将 `requiresHit = true` 的效果分离为 `hitEffects`
+2. `hitEffects` 传递给 `_resolveSpellAttack`
+3. `_resolveSpellAttack` 为每个目标构建 `onHitCallback` 闭包
+4. `AttackStep.new()` 接受可选的 `onHitCallback` 参数
+5. `AttackStep.execute()` 在命中时调用 `onHitCallback`，通过 `ctx:schedule()` 调度 `ApplyConditionStep`
+6. 未命中则不调用，条件不会被施加
+
+**涉及文件**:
+- `SpellResolver.lua` — 分离 hitEffects，构建 onHitCallback
+- `AttackStep.lua` — 新增 onHitCallback 参数，命中时调用
 
 ---
 

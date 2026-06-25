@@ -14,6 +14,9 @@ local BattleScreen       = require("screens.BattleScreen")
 local LevelEditorScreen  = require("screens.LevelEditorScreen")
 local CharLibraryScreen  = require("screens.CharLibraryScreen")
 local CharBuilderScreen  = require("screens.CharBuilderScreen")
+local LevelUpScreen      = require("screens.LevelUpScreen")
+local SpellManageScreen  = require("screens.SpellManageScreen")
+local CharInfoScreen     = require("screens.CharInfoScreen")
 
 SM.register("Hub",          HubScreen)
 SM.register("BattleSelect", BattleSelectScreen)
@@ -22,6 +25,9 @@ SM.register("Battle",       BattleScreen)
 SM.register("LevelEditor",  LevelEditorScreen)
 SM.register("CharLibrary",  CharLibraryScreen)
 SM.register("CharBuilder",  CharBuilderScreen)
+SM.register("LevelUp",      LevelUpScreen)
+SM.register("SpellManage",  SpellManageScreen)
+SM.register("CharInfo",     CharInfoScreen)
 
 -- ============================================================================
 -- 生命周期
@@ -36,7 +42,10 @@ function Start()
         fonts = {
             { family = "sans", weights = {
                 normal = "Fonts/MiSans-Regular.ttf",
-            } }
+            } },
+            { family = "fantasy", weights = {
+                normal = "Fonts/EnglishTowne.ttf",
+            } },
         },
         scale = UI.Scale.DEFAULT,
     })

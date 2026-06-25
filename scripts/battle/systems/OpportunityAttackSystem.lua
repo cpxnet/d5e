@@ -3,7 +3,7 @@
 --- 订阅 MoveEvent，检测实体离开敌方威胁范围时触发 AoO
 ---
 --- D&D 5e 规则:
----   - 离开威胁范围（Chebyshev 距离 ≤ reach）时触发
+---   - 离开威胁范围（欧几里得距离 ≤ reach+0.5）时触发
 ---   - 消耗 1 次反应，执行 1 次近战攻击
 ---   - 失能/眩晕/麻痹等状态无法触发
 ---   - Disengage 条件阻止触发
@@ -14,14 +14,16 @@ local OpportunityAttackCommand = require("battle.command.OpportunityAttackComman
 
 local OpportunityAttackSystem = {}
 
---- Chebyshev 距离（D&D 5e 标准邻接判定）
+--- 欧几里得距离（策划案 §3.1.2 要求）
 ---@param x1 number
 ---@param y1 number
 ---@param x2 number
 ---@param y2 number
 ---@return number
-local function chebyshevDist(x1, y1, x2, y2)
-    return math.max(math.abs(x1 - x2), math.abs(y1 - y2))
+local function gridDist(x1, y1, x2, y2)
+    local dx = x1 - x2
+    local dy = y1 - y2
+    return math.sqrt(dx * dx + dy * dy)
 end
 
 --- 获取实体的威胁范围（reach）
@@ -98,6 +100,9 @@ end
 ---@param world table BattleWorld
 function OpportunityAttackSystem.init(world)
     world.eventBus:subscribe("MoveEvent", function(event)
+        -- MoveStep 已内联处理 AoO，跳过已处理的事件
+        if event.aoOHandled then return end
+
         local mover = event.mover
         local fromX, fromY = event.fromX, event.fromY
         local toX, toY = event.toX, event.toY
@@ -141,10 +146,12 @@ function OpportunityAttackSystem.init(world)
             end
 
             local reach = getReach(entity)
-            local distBefore = chebyshevDist(pos.gridX, pos.gridY, fromX, fromY)
-            local distAfter = chebyshevDist(pos.gridX, pos.gridY, toX, toY)
+            local distBefore = gridDist(pos.gridX, pos.gridY, fromX, fromY)
+            local distAfter = gridDist(pos.gridX, pos.gridY, toX, toY)
+            -- +0.5 容差: 对角线邻居 (√2≈1.414) 也在 reach=1 的威胁范围内
+            local threshold = reach + 0.5
 
-            if distBefore <= reach and distAfter > reach then
+            if distBefore <= threshold and distAfter > threshold then
                 -- 触发借机攻击！
                 local aoCmd = OpportunityAttackCommand.new(entity, mover, meleeWeapon)
                 world.commandSystem:enqueue(aoCmd)
@@ -153,6 +160,8 @@ function OpportunityAttackSystem.init(world)
                     "⚔ 借机攻击: %s 对离开威胁范围的 %s 发起借机攻击",
                     entity.name, mover.name
                 ))
+                world:log(string.format("借机攻击! %s 对离开威胁范围的 %s 发起攻击",
+                    entity.name, mover.name))
             end
 
             ::continue::

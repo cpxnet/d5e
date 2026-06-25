@@ -121,7 +121,7 @@ function RS.FindAvailableCounterers(caster, allCharacters)
             -- 检查距离
             local dist = Grid.Distance(c.gridX, c.gridZ, caster.gridX, caster.gridZ)
             if dist <= RS.COUNTERSPELL_RANGE then
-                -- 检查自身法术列表中的法术反制
+                -- 检查自身法术列表中的法术反制 (个人法术优先, 无位则回退集会法术)
                 local csSpell, isCovenSpell = RS.FindCounterspell(c)
                 if csSpell then
                     -- 检查法术位可用性
@@ -135,6 +135,21 @@ function RS.FindAvailableCounterers(caster, allCharacters)
                         end
                     else
                         hasSlot = DnD.HasSpellSlot(c, csSpell.level or 3)
+                        -- 个人法术位不足时, 回退检查集会法术反制
+                        if not hasSlot and c.covenSpells then
+                            for _, s in ipairs(c.covenSpells) do
+                                if s.isCounterspell then
+                                    local covenActive = RS.getCovenActive and RS.getCovenActive() or false
+                                    local covenSlots = RS.getCovenSlots and RS.getCovenSlots() or nil
+                                    if covenActive and covenSlots and covenSlots[3] and covenSlots[3].cur > 0 then
+                                        csSpell = s
+                                        isCovenSpell = true
+                                        hasSlot = true
+                                    end
+                                    break
+                                end
+                            end
+                        end
                     end
 
                     if hasSlot then
@@ -329,9 +344,10 @@ function RS.ExecuteCounter(counterer, entry, counterLevel, onDone)
     -- 获取被反制的法术 (链顶层)
     local targetLayer = RS.chain.layers[#RS.chain.layers]
     local targetSpellLevel = targetLayer.castLevel
+    local targetCaster = targetLayer.caster
 
-    -- 法术反制检定
-    local success, log = DnD.CounterspellCheck(counterer, counterLevel, targetSpellLevel)
+    -- 法术反制检定 (PHB5R: 目标施法者进行CON豁免)
+    local success, log = DnD.CounterspellCheck(counterer, counterLevel, targetSpellLevel, targetCaster)
 
     RS.Log("🔮 " .. log)
 

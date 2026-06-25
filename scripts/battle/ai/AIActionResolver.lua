@@ -173,7 +173,56 @@ function AIActionResolver.resolve(world, entity, actionConfig)
     if actionType == "attack" then
         local target = selectTarget(world, entity, actionConfig)
         if not target then return nil end
-        local weapon = actionConfig.weapon  -- nil = 使用默认武器
+        local weapon = actionConfig.weapon
+        -- 未显式指定武器时，自动从角色 weaponId 查找武器数据
+        if not weapon then
+            local char = entity:character()
+            local weaponId = char and char.weaponId or nil
+            if weaponId then
+                local weaponsDB = require("battle.data.weapons")
+                local weaponData = weaponsDB[weaponId]
+                if weaponData then
+                    weapon = {
+                        id = weaponId,
+                        name = weaponData.name,
+                        attackMod = char.attackBonus or 0,
+                        damageCount = weaponData.damage and weaponData.damage.count or 1,
+                        damageDice = weaponData.damage and weaponData.damage.sides or 4,
+                        damageMod = char.damageDice and char.damageDice.bonus or 0,
+                        damageType = weaponData.damage and weaponData.damage.type or "bludgeoning",
+                        damage = weaponData.damage,
+                        range = weaponData.range,
+                        reach = weaponData.reach or 1,
+                        finesse = weaponData.finesse,
+                        light = weaponData.light,
+                        heavy = weaponData.heavy,
+                        twoHanded = weaponData.twoHanded,
+                        versatile = weaponData.versatile,
+                        ranged = (weaponData.range == "ranged"),
+                        mastery = weaponData.mastery,
+                        damageMod_attr = weaponData.abilityMod,
+                    }
+                end
+            end
+        end
+        -- 近战武器范围检查：目标必须在攻击范围内
+        if not weapon or not weapon.ranged then
+            local reach = (weapon and weapon.reach) or 1
+            local dist = gridDistance(entity, target)
+            if dist > reach then
+                -- 主选目标不在近战范围（可能是移动后仍未接近该目标）
+                -- fallback：尝试最近的可攻击目标
+                local fallbackTarget = targetSelectors["nearest_enemy"](world, entity, actionConfig)
+                if fallbackTarget and gridDistance(entity, fallbackTarget) <= reach then
+                    target = fallbackTarget
+                    print(string.format("[AIActionResolver] 主选目标不在范围内，fallback到最近敌人: %s",
+                        fallbackTarget.name or "?"))
+                else
+                    -- 没有可攻击目标，等待下次靠近
+                    return nil
+                end
+            end
+        end
         local cmd = AttackCommand.new(entity, target, weapon)
         return DeclareCommand.new(entity, cmd)
 
@@ -246,6 +295,7 @@ function AIActionResolver.calcMoveToward(entity, target, maxSteps)
 
     local dx = tPos.gridX - pos.gridX
     local dy = tPos.gridY - pos.gridY
+    -- 使用 Chebyshev 距离（与 gridDistance 一致，保证整数步数）
     local dist = math.max(math.abs(dx), math.abs(dy))
     if dist <= 0 then return nil, nil end
 
@@ -253,7 +303,9 @@ function AIActionResolver.calcMoveToward(entity, target, maxSteps)
     local stepX = dx ~= 0 and (dx > 0 and 1 or -1) or 0
     local stepY = dy ~= 0 and (dy > 0 and 1 or -1) or 0
 
-    local steps = math.min(maxSteps or 6, dist)
+    -- 停在目标相邻格（dist-1），不走到目标格上造成重叠
+    local steps = math.min(maxSteps or 6, math.max(0, dist - 1))
+    if steps <= 0 then return nil, nil end
     return pos.gridX + stepX * steps, pos.gridY + stepY * steps
 end
 
@@ -288,8 +340,9 @@ end
 ---@param prefMin number 首选最小距离
 ---@param prefMax number 首选最大距离
 ---@param maxSteps number 最大移动步数
+---@param keepMaxDistance boolean|nil 是否在范围内时尽量拉到 prefMax
 ---@return number|nil gridX, number|nil gridY
-function AIActionResolver.calcMoveToRange(entity, target, prefMin, prefMax, maxSteps)
+function AIActionResolver.calcMoveToRange(entity, target, prefMin, prefMax, maxSteps, keepMaxDistance)
     local dist = gridDistance(entity, target)
     maxSteps = maxSteps or 6
 
@@ -304,6 +357,14 @@ function AIActionResolver.calcMoveToRange(entity, target, prefMin, prefMax, maxS
     end
 
     -- 已在首选范围内
+    if keepMaxDistance and dist < prefMax then
+        -- 远程怪物：在射程内但尽量拉远到 prefMax
+        local retreatSteps = math.min(maxSteps, prefMax - dist)
+        if retreatSteps >= 1 then
+            return AIActionResolver.calcMoveAway(entity, target, retreatSteps)
+        end
+    end
+
     return nil, nil
 end
 

@@ -104,29 +104,62 @@ function equipment_slots.createEmpty()
     return eq
 end
 
+--- Check if a weapon id is two-handed (requires WeaponsData)
+---@param weaponId string
+---@return boolean
+local function isWeaponTwoHanded(weaponId)
+    local ok, WeaponsData = pcall(require, "battle.data.weapons")
+    if ok and WeaponsData and WeaponsData[weaponId] then
+        return WeaponsData[weaponId].twoHanded == true
+    end
+    return false
+end
+
+--- Check if the right-hand weapon is two-handed (blocks left_hand)
+---@param eq table equipment slot map
+---@return boolean
+local function isRightHandTwoHanded(eq)
+    local rh = eq.right_hand
+    if rh and rh.type == "weapon" and rh.id then
+        return isWeaponTwoHanded(rh.id)
+    end
+    return false
+end
+
 --- Populate equipment slots from a class's startingEquipment list
 ---@param startingEquipment table[] list of {type, id, name, acBase?, ...}
----@return table equipment slot map
+---@return table equipment slot map, table[] overflow items that couldn't be equipped
 function equipment_slots.fromStartingEquipment(startingEquipment)
     local eq = equipment_slots.createEmpty()
+    local overflow = {}
     for _, item in ipairs(startingEquipment) do
         if item.type == "armor" then
             eq.torso = item
         elseif item.type == "shield" then
-            eq.left_hand = item
+            if not isRightHandTwoHanded(eq) and not eq.left_hand then
+                eq.left_hand = item
+            else
+                overflow[#overflow + 1] = item
+            end
         elseif item.type == "weapon" then
+            local itemIsTwoHanded = item.id and isWeaponTwoHanded(item.id)
             if not eq.right_hand then
                 eq.right_hand = item
-            elseif not eq.left_hand then
+            elseif not eq.left_hand and not isRightHandTwoHanded(eq) and not itemIsTwoHanded then
+                -- 双手武器不能放到左手；右手双手武器占用左手
                 eq.left_hand = item
+            else
+                overflow[#overflow + 1] = item
             end
         elseif item.type == "arcane_focus" or item.type == "holy_symbol" then
-            if not eq.left_hand then
+            if not eq.left_hand and not isRightHandTwoHanded(eq) then
                 eq.left_hand = item
+            else
+                overflow[#overflow + 1] = item
             end
         end
     end
-    return eq
+    return eq, overflow
 end
 
 return equipment_slots

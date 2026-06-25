@@ -40,7 +40,11 @@ function CommandQueue.new()
         local batchCount = #self._queue
         for i = 1, batchCount do
             local cmd = table.remove(self._queue, 1)
-            cmd:execute(world, logger)
+            local ok, err = pcall(cmd.execute, cmd, world, logger)
+            if not ok then
+                print(string.format("[CommandQueue] ERROR executing %s: %s",
+                    cmd._type or "Command", tostring(err)))
+            end
         end
     end
 

@@ -61,6 +61,21 @@ function ConditionRegistry.get(conditionType)
         require("battle.condition.conditions.HexedCondition")
         require("battle.condition.conditions.StunnedCondition")
         require("battle.condition.conditions.ParalyzedCondition")
+        require("battle.condition.conditions.BlindedCondition")
+        require("battle.condition.conditions.ProneCondition")
+        require("battle.condition.conditions.RestrainedCondition")
+        require("battle.condition.conditions.UnconsciousCondition")
+        -- 法术/效果相关 Condition
+        require("battle.condition.conditions.ShieldOfFaithCondition")
+        require("battle.condition.conditions.ViciousMockeryCondition")
+        require("battle.condition.conditions.GuidingBoltCondition")
+        require("battle.condition.conditions.BanishedCondition")
+        require("battle.condition.conditions.BestowCurseCondition")
+        require("battle.condition.conditions.SpiritGuardiansCondition")
+        require("battle.condition.conditions.SynapticStaticCondition")
+        require("battle.condition.conditions.RayOfEnfeeblementCondition")
+        require("battle.condition.conditions.PhantasmalKillerCondition")
+        require("battle.condition.conditions.SlowCondition")
     end
     return _factories[conditionType]
 end

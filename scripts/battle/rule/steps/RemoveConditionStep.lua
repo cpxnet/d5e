@@ -54,6 +54,7 @@ function RemoveConditionStep.new(target, conditionId, conditionType)
                 "%s 的 %s 被移除",
                 target.name, removedName
             ))
+            world:log(string.format("%s 的 %s 状态被移除", target.name, removedName))
             world.eventBus:publish({
                 _type = "ConditionRemovedEvent",
                 instanceId = BattleBase.nextId(),

@@ -25,6 +25,7 @@ function SavingThrowStep.new(source, target, ability, dc, onSuccess, onFailure)
 
     function step:execute(engine, world, logger)
         local ctx = SavingThrowContext.new(source, target, ability, dc)
+        ctx.rng = world.rng
 
         -- Condition 修饰
         ConditionUtils.applyConditionModifiers(target, CI.SAVE, ctx)
@@ -62,6 +63,18 @@ function SavingThrowStep.new(source, target, ability, dc, onSuccess, onFailure)
             ctx.saveRoll, ctx.saveBonus, total,
             dc, resultStr
         ))
+        -- UI 日志
+        local advStr = ""
+        if ctx.hasAdvantage and not ctx.hasDisadvantage then
+            advStr = string.format(" [优势] 掷骰:%d,%d 取%d", roll1, roll2, ctx.saveRoll)
+        elseif ctx.hasDisadvantage and not ctx.hasAdvantage then
+            advStr = string.format(" [劣势] 掷骰:%d,%d 取%d", roll1, roll2, ctx.saveRoll)
+        end
+        world:log(string.format("%s %s豁免: d20=%d%+d=%d vs DC%d → %s",
+            target.name, ability, ctx.saveRoll, ctx.saveBonus, total, dc, resultStr))
+        if advStr ~= "" then
+            world:log("  " .. advStr)
+        end
 
         -- 发布事件
         world.eventBus:publish({

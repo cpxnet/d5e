@@ -32,6 +32,11 @@ function ApplyConditionStep.new(source, target, conditionId, params)
         -- 创建 Condition 实例
         local condition = factory(target, source, params)
 
+        -- 存储 repeatSave 数据（用于回合结束重骰豁免）
+        if params.repeatSave then
+            condition.repeatSave = params.repeatSave
+        end
+
         -- 挂载到目标
         local condComp = target:conditions()
         if not condComp then
@@ -45,6 +50,11 @@ function ApplyConditionStep.new(source, target, conditionId, params)
             target.name, conditionId,
             params.duration and string.format(" (%d回合)", params.duration) or ""
         ))
+        -- UI 日志
+        local durationStr = params.duration and string.format(" (%d回合)", params.duration) or ""
+        local sourceStr = source and source.name or "效果"
+        world:log(string.format("%s 获得状态: %s%s (来源:%s)",
+            target.name, conditionId, durationStr, sourceStr))
 
         -- 发布事件
         world.eventBus:publish({

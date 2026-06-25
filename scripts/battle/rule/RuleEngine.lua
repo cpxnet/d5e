@@ -29,7 +29,11 @@ function RuleEngine.new()
         local batchCount = #self._queue
         for i = 1, batchCount do
             local step = table.remove(self._queue, 1)
-            step:execute(self, world, world.logger)
+            local ok, err = pcall(step.execute, step, self, world, world.logger)
+            if not ok then
+                print(string.format("[RuleEngine] ERROR executing %s: %s",
+                    step._type or "Step", tostring(err)))
+            end
         end
     end
 

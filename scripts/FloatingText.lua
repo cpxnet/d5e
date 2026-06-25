@@ -5,6 +5,8 @@
 
 ---@diagnostic disable: undefined-global
 
+local DamageTypes = require("battle.data.damage_types")
+
 local FT = {}
 
 ---@class FloatingTextEntry
@@ -81,19 +83,20 @@ end
 ---@param damage number 伤害值
 ---@param index number|nil 多段伤害的序号 (从0开始, 用于错开)
 ---@param damageType string|nil 伤害类型 (用于颜色)
-function FT.ShowDamage(character, damage, index, damageType)
+---@param isCritical boolean|nil 是否暴击 (放大+金色)
+function FT.ShowDamage(character, damage, index, damageType, isCritical)
     if not character or not character.node then return end
     local pos = character.node.position
     index = index or 0
 
-    -- 根据伤害类型选颜色
-    local r, g, b = 255, 60, 60  -- 默认红色
-    if damageType == "火焰" then r, g, b = 255, 120, 30
-    elseif damageType == "闪电" then r, g, b = 100, 180, 255
-    elseif damageType == "黯蚀" then r, g, b = 150, 50, 200
-    elseif damageType == "心灵" then r, g, b = 200, 100, 255
-    elseif damageType == "力场" then r, g, b = 120, 200, 255
-    elseif damageType == "寒冷" then r, g, b = 130, 220, 255
+    -- 根据伤害类型选颜色 (使用共享 DamageTypes 模块，支持英文和中文 key)
+    local r, g, b = DamageTypes.getColor(damageType)
+
+    -- 暴击: 金色 + 放大字号
+    local fontSize = 20
+    if isCritical then
+        r, g, b = 255, 215, 0  -- 金色
+        fontSize = 28
     end
 
     -- 多段伤害: 水平和时间错开
@@ -104,11 +107,11 @@ function FT.ShowDamage(character, damage, index, damageType)
         worldX = pos.x + xOffset,
         worldY = 1.7,
         worldZ = pos.z,
-        text = "-" .. damage,
+        text = isCritical and ("!" .. damage .. "!") or ("-" .. damage),
         r = r, g = g, b = b,
-        fontSize = 20,
+        fontSize = fontSize,
         elapsed = 0,
-        duration = 1.2,
+        duration = isCritical and 1.5 or 1.2,
         delay = delayTime,
         riseSpeed = 0.6,
         outline = true,
@@ -145,7 +148,7 @@ function FT.ShowMiss(character)
         worldX = pos.x,
         worldY = 1.7,
         worldZ = pos.z,
-        text = "未命中",
+        text = "MISS",
         r = 200, g = 200, b = 200,
         fontSize = 20,
         elapsed = 0,

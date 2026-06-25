@@ -60,7 +60,7 @@ function Chars.CreateWizardElven()
                 effect = "远程法术攻击",
             },
             {
-                name = "冰冻射线",
+                name = "冰霜射线",
                 type = "ranged_attack",
                 attackMod = 9,
                 damageDice = 8, damageCount = 2, damageMod = 0,
@@ -546,7 +546,7 @@ function Chars.CreateClericSera()
                 effect = "自动终结3级或更低法术效果",
             },
             {
-                name = "复活术",
+                name = "复生术",
                 level = 3, type = "heal",
                 range = 1,
                 effect = "复活1分钟内死亡的生物, 1HP",
@@ -623,6 +623,7 @@ function Chars.CreateGreenHagMogra()
     return {
         name = "Mogra",
         class = "GreenHag",
+        cr = 3,
         level = 0,
         str = 18, dex = 12, con = 16,
         int = 13, wis = 14, cha = 14,
@@ -777,6 +778,7 @@ function Chars.CreateSeaHagSallis()
     return {
         name = "Sallis",
         class = "SeaHag",
+        cr = 2,
         level = 0,
         str = 16, dex = 13, con = 16,
         int = 12, wis = 12, cha = 13,
@@ -908,6 +910,7 @@ function Chars.CreateNightHagHesta()
     return {
         name = "Hesta",
         class = "NightHag",
+        cr = 5,
         level = 0,
         str = 18, dex = 15, con = 16,
         int = 16, wis = 14, cha = 16,
@@ -1122,7 +1125,7 @@ function Chars.CreateFighterAldric()
                 effect = "穿戴护甲时 AC+1（已计入 AC）",
             },
             {
-                name = "第二股风",
+                name = "再振旗鼓",
                 type = "second_wind",
                 actionType = "bonus",
                 uses = 1, maxUses = 1,
@@ -1187,7 +1190,7 @@ function Chars.CreateWizardMira()
                 effect = "远程法术攻击",
             },
             {
-                name = "冰冻射线",
+                name = "冰霜射线",
                 type = "ranged_attack",
                 attackMod = 5,
                 damageDice = 8, damageCount = 1, damageMod = 0,
@@ -1274,6 +1277,7 @@ local function CreateGoblinBase(name, aiStrategy, color, overrides)
     local g = {
         name = name,
         class = "Goblin",
+        cr = 0.25,
         level = 0,
         str = 8,  dex = 14, con = 10,
         int = 10, wis = 8,  cha = 8,
@@ -1355,6 +1359,7 @@ end
 ---@return table
 function Chars.CreateGoblinBoss()
     return CreateGoblinBase("地精头目", "goblin", "goblin_boss", {
+        cr = 1,
         maxHP = 10,
         currentHP = 10,
         str = 10, cha = 10,

@@ -42,12 +42,18 @@ function TurnManager.new()
             end
         end
 
-        -- 按先攻值降序排序（相同时 DEX mod 高的优先）
+        -- 按先攻值降序排序（相同时 DEX mod 高的优先，仍平局则玩家优先）
         table.sort(initiatives, function(a, b)
             if a.value ~= b.value then
                 return a.value > b.value
             end
-            return a.dexMod > b.dexMod
+            if a.dexMod ~= b.dexMod then
+                return a.dexMod > b.dexMod
+            end
+            -- PHB5R 决胜: 玩家优先于怪物
+            local aPlayer = (a.entity.team == "player") and 1 or 0
+            local bPlayer = (b.entity.team == "player") and 1 or 0
+            return aPlayer > bPlayer
         end)
 
         self._order = {}
@@ -73,7 +79,14 @@ function TurnManager.new()
     function tm:requestTurnEnd(entity)
         local current = self:currentEntity()
         if current and current.instanceId == entity.instanceId then
+            print(string.format("[TurnMgr] requestTurnEnd: %s (id=%s) round=%d",
+                entity.name or "?", tostring(entity.instanceId), self._roundNumber))
             self._turnEnding = true
+        else
+            print(string.format("[TurnMgr] requestTurnEnd IGNORED: entity=%s(id=%s) current=%s(id=%s)",
+                entity.name or "?", tostring(entity.instanceId),
+                current and current.name or "nil",
+                tostring(current and current.instanceId or "nil")))
         end
     end
 
@@ -94,6 +107,9 @@ function TurnManager.new()
         end
     end
 
+    --- tryAdvance 限流计数器（避免每帧打印）
+    local _tryAdvanceLogTick = 0
+
     --- 尝试推进回合（每帧末调用）
     --- 条件：当前行动者已请求结束 + CommandQueue/RuleEngine 都为空
     ---@param ruleEngine table RuleEngine
@@ -101,11 +117,29 @@ function TurnManager.new()
     function tm:tryAdvance(ruleEngine, commandSystem)
         if not self._started then return end
         if not self._turnEnding then return end
-        if not ruleEngine:isEmpty() then return end
-        if not commandSystem:isEmpty() then return end
+
+        -- turnEnding=true 时每 60 帧打印一次阻塞原因
+        _tryAdvanceLogTick = _tryAdvanceLogTick + 1
+        local ruleEmpty = ruleEngine:isEmpty()
+        local cmdEmpty = commandSystem:isEmpty()
+        if not ruleEmpty or not cmdEmpty then
+            if _tryAdvanceLogTick % 60 == 1 then
+                print(string.format("[TurnMgr] tryAdvance BLOCKED: turnEnding=true ruleEmpty=%s cmdEmpty=%s entity=%s round=%d",
+                    tostring(ruleEmpty), tostring(cmdEmpty),
+                    self:currentEntity() and self:currentEntity().name or "?",
+                    self._roundNumber))
+            end
+            return
+        end
+
+        -- 条件全满足，执行推进
+        local current = self:currentEntity()
+        print(string.format("[TurnMgr] tryAdvance FIRING: %s round=%d idx=%d→%d",
+            current and current.name or "?", self._roundNumber,
+            self._currentIndex, self._currentIndex + 1))
+        _tryAdvanceLogTick = 0
 
         -- 结束当前回合
-        local current = self:currentEntity()
         if current then
             ruleEngine:enqueue(EndTurnStep.new(current), self.instanceId)
         end
@@ -125,6 +159,9 @@ function TurnManager.new()
 
         -- 开始新回合
         local next = self:currentEntity()
+        print(string.format("[TurnMgr] tryAdvance → next: %s(%s) round=%d idx=%d",
+            next and next.name or "?", next and next.team or "?",
+            self._roundNumber, self._currentIndex))
         if next then
             ruleEngine:enqueue(StartTurnStep.new(next), self.instanceId)
         end
@@ -169,6 +206,16 @@ function TurnManager.new()
             end
         end
         return true
+    end
+
+    --- 战斗中途加入新实体（多波次刷怪专用）
+    --- 新实体插入到当前行动者之后，本轮内即可行动
+    ---@param entity table Entity
+    function tm:addToOrder(entity)
+        if not entity or not entity.isAlive then return end
+        table.insert(self._order, entity)
+        print(string.format("[TurnMgr] addToOrder: %s (team=%s) 加入先攻顺序，位置=%d",
+            entity.name or "?", entity.team or "?", #self._order))
     end
 
     return tm

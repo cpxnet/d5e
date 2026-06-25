@@ -34,6 +34,7 @@ ai_strategies["default"] = {
     },
     movement = {
         fallback = "move_toward_nearest",
+        dashWhenIdle = true,  -- 攻击不到时用动作疾走靠近
     },
     fallbackAction = { type = "end_turn" },
 }
@@ -292,6 +293,8 @@ ai_strategies["sea_hag"] = {
 
 --------------------------------------------------------------
 --- 简单近战 AI（用于测试和通用战士怪物）
+--- 行为：靠近最近的敌人并攻击
+---       移动距离不够时使用疾走
 --------------------------------------------------------------
 ai_strategies["melee_fighter"] = {
     id = "melee_fighter",
@@ -311,11 +314,14 @@ ai_strategies["melee_fighter"] = {
     movement = {
         preferredRange = { min = 1, max = 1 },
         fallback = "move_toward_nearest",
+        dashWhenIdle = true,  -- 攻击不到时用动作疾走靠近
     },
 }
 
 --------------------------------------------------------------
 --- 简单远程施法 AI（用于测试）
+--- 行为：保持敌人在射程内，但尽量远离
+---       移动距离不够时使用疾走
 --------------------------------------------------------------
 ai_strategies["ranged_caster"] = {
     id = "ranged_caster",
@@ -368,7 +374,9 @@ ai_strategies["ranged_caster"] = {
 
     movement = {
         preferredRange = { min = 6, max = 10 },
+        keepMaxDistance = true,  -- 在射程内时尽量拉到最大距离
         fallback = "move_away",
+        dashWhenIdle = true,    -- 无法施法时用动作疾走拉距
     },
 }
 
@@ -424,6 +432,7 @@ ai_strategies["goblin"] = {
     movement = {
         preferredRange = { min = 1, max = 1 },
         fallback = "move_toward_lowest_hp",  -- 优先接近低 HP 目标
+        dashWhenIdle = true,  -- 攻击不到时用动作疾走靠近
     },
 }
 
@@ -472,7 +481,9 @@ ai_strategies["goblin_archer"] = {
 
     movement = {
         preferredRange = { min = 6, max = 10 },  -- 保持 30-50ft 距离
+        keepMaxDistance = true,  -- 在射程内时尽量拉到最大距离
         fallback = "move_away",  -- 被接近时后撤
+        dashWhenIdle = true,    -- 无法攻击时用动作疾走拉距
     },
 }
 

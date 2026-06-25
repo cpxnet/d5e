@@ -37,11 +37,19 @@ function ResourceConsumeStep.new(entity, resourceType, amount)
             res.moveDistanceLeft = res.moveDistanceLeft - amount
             logger:debug(string.format("%s 消耗移动 %d格 (%d剩余)", entity.name, amount, res.moveDistanceLeft))
         elseif resourceType == "spellSlot" then
+            -- PHB5R: 每回合仅能消耗一个法术位
+            if res.usedSpellSlotThisTurn then
+                logger:warn(string.format("%s 本回合已使用过法术位!", entity.name))
+                return
+            end
             local caster = entity:casterRes()
             if caster and amount >= 1 and amount <= 9 then
                 if caster.slotLeft[amount] > 0 then
                     caster.slotLeft[amount] = caster.slotLeft[amount] - 1
+                    res.usedSpellSlotThisTurn = true
                     logger:debug(string.format("%s 消耗 %d 环法术位 (%d剩余)",
+                        entity.name, amount, caster.slotLeft[amount]))
+                    world:log(string.format("%s 消耗 %d 环法术位 (剩余%d)",
                         entity.name, amount, caster.slotLeft[amount]))
                 else
                     logger:warn(string.format("%s 没有 %d 环法术位!", entity.name, amount))

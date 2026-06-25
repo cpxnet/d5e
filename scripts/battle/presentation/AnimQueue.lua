@@ -54,14 +54,25 @@ function AnimQueue.new()
         if not self._currentEntry then
             if #self._entries == 0 then return end
             self._currentEntry = table.remove(self._entries, 1)
+            local entry = self._currentEntry
+            print(string.format("[AnimQueue] ▶ START eventType=%s id=%s pending=%d",
+                tostring(entry.eventType), tostring(entry.id), #self._entries))
             -- 触发 onStart
-            if self._currentEntry.onStart then
-                self._currentEntry.onStart()
+            if entry.onStart then
+                entry.onStart()
             end
         end
 
         local entry = self._currentEntry
         entry.elapsed = entry.elapsed + dt
+
+        -- 每隔 2 秒打印一次"仍在等待"警告，帮助诊断卡死
+        local prevTick = math.floor((entry.elapsed - dt) / 2)
+        local currTick = math.floor(entry.elapsed / 2)
+        if currTick > prevTick and entry.elapsed >= 2 then
+            print(string.format("[AnimQueue] ⏳ WAITING %.1fs eventType=%s id=%s pending=%d",
+                entry.elapsed, tostring(entry.eventType), tostring(entry.id), #self._entries))
+        end
 
         -- 如果有 onUpdate，由它判断是否结束
         local finished = false
@@ -72,7 +83,20 @@ function AnimQueue.new()
             finished = (entry.duration > 0 and entry.elapsed >= entry.duration)
         end
 
+        -- 超时安全网：防止等待回调的动画永久卡死（默认上限 10 秒）
+        -- 设置 entry.timeout = false 可禁用；设置 entry.timeout = N 可自定义秒数
+        if not finished and entry.timeout ~= false then
+            local maxTime = entry.timeout or 10.0
+            if entry.elapsed >= maxTime then
+                print(string.format("[AnimQueue] ⚠ TIMEOUT %.1fs 强制结束: eventType=%s id=%s",
+                    entry.elapsed, tostring(entry.eventType), tostring(entry.id)))
+                finished = true
+            end
+        end
+
         if finished then
+            print(string.format("[AnimQueue] ✓ DONE eventType=%s id=%s elapsed=%.2fs pending=%d",
+                tostring(entry.eventType), tostring(entry.id), entry.elapsed, #self._entries))
             local cb = entry.onComplete
             self._currentEntry = nil
             if cb then cb() end
@@ -83,6 +107,17 @@ function AnimQueue.new()
     ---@return boolean
     function queue:isEmpty()
         return self._currentEntry == nil and #self._entries == 0
+    end
+
+    --- 当前播放条目的描述字符串（用于诊断日志）
+    ---@return string
+    function queue:currentEntryInfo()
+        if not self._currentEntry then
+            return string.format("idle(pending=%d)", #self._entries)
+        end
+        local e = self._currentEntry
+        return string.format("eventType=%s id=%s elapsed=%.2fs pending=%d",
+            tostring(e.eventType), tostring(e.id), e.elapsed or 0, #self._entries)
     end
 
     --- 当前队列长度（含正在播放的）

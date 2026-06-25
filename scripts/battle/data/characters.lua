@@ -204,6 +204,7 @@ characters["mogra_green_hag"] = {
     name = "Mogra",
     team = "enemy",
     class = "GreenHag",
+    cr = 3,
     level = 0,
     hpMax = 82,
     ac = 17,  -- 天生护甲
@@ -264,6 +265,7 @@ characters["sallis_sea_hag"] = {
     name = "Sallis",
     team = "enemy",
     class = "SeaHag",
+    cr = 2,
     level = 0,
     hpMax = 52,
     ac = 14,
@@ -330,6 +332,7 @@ characters["hesta_night_hag"] = {
     name = "Hesta",
     team = "enemy",
     class = "NightHag",
+    cr = 5,
     level = 0,
     hpMax = 112,
     ac = 17,
@@ -431,7 +434,7 @@ characters["aldric_fighter"] = {
         },
         {
             id = "second_wind",
-            name = "第二股风",
+            name = "再振旗鼓",
             type = "second_wind",
             actionType = "bonus",
             uses = 1, maxUses = 1,
@@ -516,6 +519,7 @@ characters["goblin_1"] = {
     name = "地精斥候",
     team = "enemy",
     class = "Goblin",
+    cr = 0.25,
     level = 0,
     hpMax = 7,    -- 2d6
     ac = 15,      -- 皮甲(11+DEX 2=13) + 盾牌(2)
@@ -550,6 +554,7 @@ characters["goblin_2"] = {
     name = "地精弓手",
     team = "enemy",
     class = "Goblin",
+    cr = 0.25,
     level = 0,
     hpMax = 7,
     ac = 15,
@@ -583,6 +588,7 @@ characters["goblin_3"] = {
     name = "地精头目",
     team = "enemy",
     class = "Goblin",
+    cr = 1,
     level = 0,
     hpMax = 10,   -- 头目略强
     ac = 15,
@@ -617,6 +623,44 @@ characters["goblin_3"] = {
     tags = { "humanoid", "goblinoid" },
     color = "goblin_boss",
     startX = 4, startY = 10,
+}
+
+--------------------------------------------------------------
+-- goblin_warrior - 地精增援战士（第二波用）
+-- 比普通地精稍强，双刀流攻击，出现于伏击第二波
+--------------------------------------------------------------
+characters["goblin_warrior"] = {
+    name = "地精增援",
+    team = "enemy",
+    class = "Goblin",
+    cr = 0.25,
+    level = 0,
+    hpMax = 9,
+    ac = 14,
+    speed = 6,
+    proficiencyBonus = 2,
+    attributes = { 10, 14, 10, 10, 8, 8 },
+    saveProficiencies = {},
+
+    attackBonus = 4,
+    damageDice = { count = 1, sides = 6, bonus = 2, type = "slashing" },
+    weaponId = "scimitar",
+
+    spellSlots = {},
+
+    features = {
+        {
+            id = "nimble_escape",
+            name = "灵巧脱身",
+            type = "passive",
+            description = "可用附赠动作进行脱离或躲藏",
+        },
+    },
+
+    aiStrategy = "goblin",
+    tags = { "humanoid", "goblinoid" },
+    color = "goblin",
+    startX = 4, startY = 9,
 }
 
 return characters

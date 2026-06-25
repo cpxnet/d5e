@@ -18,6 +18,8 @@ function BattleResComp.new(speed)
         bonusActionLeft = 1,
         reactionLeft = 1,
         moveDistanceLeft = speed or 6,
+        usedSpellSlotThisTurn = false, -- PHB5R: 每回合仅能消耗一个法术位
+        freeInteractionUsed = false,  -- 本回合是否已使用自由互动（用于武器组切换）
     }
 end
 

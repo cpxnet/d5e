@@ -18,10 +18,9 @@ local function gridDistance(entityA, entityB)
     local posA = entityA:position()
     local posB = entityB:position()
     if not posA or not posB then return 999 end
-    return math.max(
-        math.abs(posA.gridX - posB.gridX),
-        math.abs(posA.gridY - posB.gridY)
-    )
+    local dx = math.abs(posA.gridX - posB.gridX)
+    local dy = math.abs(posA.gridY - posB.gridY)
+    return math.max(dx, dy)
 end
 
 --------------------------------------------------------------

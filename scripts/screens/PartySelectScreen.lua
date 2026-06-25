@@ -224,9 +224,18 @@ end
 ---@param targetSlot number 目标槽位索引
 ---@return table UI 节点（列表面板，absolute 定位在卡片上方）
 CreateCharacterPicker = function(targetSlot)
-    -- 构建角色列表条目
+    -- 收集已被其他槽位选中的角色 ID，用于去重
+    local usedIds = {}
+    for i = 1, MAX_SLOTS do
+        if i ~= targetSlot and partySlots_[i] then
+            usedIds[partySlots_[i].id] = true
+        end
+    end
+
+    -- 构建角色列表条目（排除已选角色）
     local items = {}
     for _, meta in ipairs(charList_) do
+        if usedIds[meta.id] then goto continue end
         local classDisplay = FormatClassDisplay(meta.class, meta.level)
         items[#items + 1] = UI.Panel {
             width = "100%",
@@ -263,6 +272,7 @@ CreateCharacterPicker = function(targetSlot)
                 },
             },
         }
+        ::continue::
     end
 
     -- 空角色库提示
@@ -344,6 +354,19 @@ BuildUI = function()
             flexBasis = 0,
         },
 
+        -- 推荐人数提示
+        UI.Panel {
+            alignItems = "center",
+            marginBottom = 8,
+            children = (enc_ and enc_.recommendedPlayers) and {
+                UI.Label {
+                    text = string.format("本次遭遇推荐 %d 人", enc_.recommendedPlayers),
+                    fontSize = 14,
+                    fontColor = C.GOLD,
+                },
+            } or {},
+        },
+
         -- 关联文档: 08_队伍选择.md §5.3.2 角色卡片槽位
         UI.Panel {
             flexDirection = "row",
@@ -355,11 +378,47 @@ BuildUI = function()
             children = slotCards,
         },
 
-        -- 关联文档: 08_队伍选择.md §5.3.4 "进入游戏"按钮
+        -- 关联文档: 08_队伍选择.md §5.3.4 底部按钮行
         UI.Panel {
+            flexDirection = "row",
+            justifyContent = "center",
             alignItems = "center",
+            gap = 16,
             paddingBottom = 24,
             children = {
+                -- 快速组队按钮：用未选角色自动填满空槽位
+                UI.Button {
+                    text = "快速组队",
+                    variant = "outline",
+                    width = 140,
+                    height = 44,
+                    fontSize = 16,
+                    onClick = function(self)
+                        -- 收集已选角色 ID
+                        local usedIds = {}
+                        for i = 1, MAX_SLOTS do
+                            if partySlots_[i] then
+                                usedIds[partySlots_[i].id] = true
+                            end
+                        end
+                        -- 用未选角色依次填满空槽位
+                        local available = {}
+                        for _, meta in ipairs(charList_) do
+                            if not usedIds[meta.id] then
+                                available[#available + 1] = meta
+                            end
+                        end
+                        local ai = 1
+                        for i = 1, MAX_SLOTS do
+                            if not partySlots_[i] and ai <= #available then
+                                partySlots_[i] = available[ai]
+                                ai = ai + 1
+                            end
+                        end
+                        scrollViewTarget_ = nil
+                        BuildUI()
+                    end,
+                },
                 UI.Button {
                     text = "进入游戏",
                     variant = "secondary",

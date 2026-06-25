@@ -23,8 +23,8 @@ local function create(target, source, params)
         if ctx._type == "DamageContext" then
             -- 当 hex 施法者攻击此目标时，额外 1d6 黯蚀伤害
             if ctx.target == self.target and ctx.source == self.data.hexCaster then
-                -- 简化：固定 +3（1d6 平均值 3.5 的近似）
-                table.insert(ctx.damages, { type = "necrotic", amount = 3 })
+                local dmg = ctx.rng and ctx.rng:roll(6) or math.random(1, 6)
+                table.insert(ctx.damages, { type = "necrotic", amount = dmg })
             end
         elseif ctx._type == "SavingThrowContext" then
             -- 指定属性的豁免劣势

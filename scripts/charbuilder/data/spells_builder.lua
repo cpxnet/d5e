@@ -12,15 +12,15 @@ local spells_builder = {}
 -- Wizard Spell List (cantrips + 1-3 level)
 spells_builder.WIZARD_SPELLS = {
     -- Cantrips (level 0)
-    { id = "acid_splash",     name = "酸液飞溅",   nameEN = "Acid Splash",     level = 0, school = "conjuration",  description = "对60尺内1-2个目标造成1d6酸液伤害(敏捷豁免)" },
+    { id = "acid_splash",     name = "酸液飞溅",   nameEN = "Acid Splash",     level = 0, school = "conjuration",  description = "60尺内5尺半径球形区域造成1d6强酸伤害(敏捷豁免)" },
     { id = "fire_bolt",       name = "火焰箭",     nameEN = "Fire Bolt",       level = 0, school = "evocation",    description = "对120尺内目标造成1d10火焰伤害(远程法术攻击)" },
     { id = "light",           name = "光亮术",     nameEN = "Light",           level = 0, school = "evocation",    description = "触碰一件物体使其发出20尺明亮光照，持续1小时" },
     { id = "mage_hand",       name = "法师之手",   nameEN = "Mage Hand",       level = 0, school = "conjuration",  description = "在30尺内创造一只虚幻的手，可以操纵物体" },
     { id = "minor_illusion",  name = "小幻术",     nameEN = "Minor Illusion",  level = 0, school = "illusion",     description = "创造一个声音或30尺内5尺见方的静态视觉幻象" },
     { id = "prestidigitation", name = "魔法伎俩",  nameEN = "Prestidigitation", level = 0, school = "transmutation", description = "制造小型魔法效果：点火、清洁、加热等" },
-    { id = "ray_of_frost",    name = "冰冷射线",   nameEN = "Ray of Frost",    level = 0, school = "evocation",    description = "对60尺内目标造成1d8冰冷伤害，速度降低10尺" },
+    { id = "ray_of_frost",    name = "冰霜射线",   nameEN = "Ray of Frost",    level = 0, school = "evocation",    description = "对60尺内目标造成1d8冰冷伤害，速度降低10尺" },
     { id = "shocking_grasp",  name = "电爪",       nameEN = "Shocking Grasp",  level = 0, school = "evocation",    description = "近战法术攻击造成1d8闪电伤害，目标不能使用反应动作" },
-    { id = "chill_touch",     name = "冰寒之触",   nameEN = "Chill Touch",     level = 0, school = "necromancy",   description = "对120尺内目标造成1d8黯蚀伤害，阻止恢复生命值" },
+    { id = "chill_touch",     name = "冻寒之触",   nameEN = "Chill Touch",     level = 0, school = "necromancy",   description = "对120尺内目标造成1d8黯蚀伤害，阻止恢复生命值" },
     { id = "message",         name = "传讯术",     nameEN = "Message",         level = 0, school = "transmutation", description = "向120尺内一个生物低语消息，目标可低语回复" },
     -- 1st level
     { id = "burning_hands",   name = "燃烧之手",   nameEN = "Burning Hands",   level = 1, school = "evocation",    description = "15尺锥形区域内造成3d6火焰伤害(敏捷豁免减半)" },
@@ -59,7 +59,7 @@ spells_builder.CLERIC_SPELLS = {
     { id = "light_cleric",    name = "光亮术",     nameEN = "Light",           level = 0, school = "evocation",    description = "触碰一件物体使其发出20尺明亮光照" },
     { id = "mending",         name = "修补术",     nameEN = "Mending",         level = 0, school = "transmutation", description = "修复一个破损或裂开的物体" },
     { id = "resistance",      name = "提升抗力",   nameEN = "Resistance",      level = 0, school = "abjuration",   concentration = true, description = "触碰一个自愿生物，1分钟内其一次豁免检定+1d4" },
-    { id = "sacred_flame",    name = "圣火术",     nameEN = "Sacred Flame",    level = 0, school = "evocation",    description = "对60尺内目标造成1d8光耀伤害(敏捷豁免，掩体无效)" },
+    { id = "sacred_flame",    name = "神圣火焰",     nameEN = "Sacred Flame",    level = 0, school = "evocation",    description = "对60尺内目标造成1d8光耀伤害(敏捷豁免，掩体无效)" },
     { id = "spare_the_dying", name = "维生术",     nameEN = "Spare the Dying", level = 0, school = "necromancy",   description = "触碰一个HP为0的生物使其稳定(不再进行死亡豁免)" },
     { id = "thaumaturgy",     name = "奇术",       nameEN = "Thaumaturgy",     level = 0, school = "transmutation", description = "制造小型超自然效果：声音放大、火焰闪烁等" },
     { id = "toll_the_dead",   name = "亡者丧钟",   nameEN = "Toll the Dead",   level = 0, school = "necromancy",   description = "对60尺内目标造成1d8黯蚀伤害（受伤目标为1d12）" },
@@ -68,8 +68,8 @@ spells_builder.CLERIC_SPELLS = {
     { id = "command",         name = "命令术",     nameEN = "Command",         level = 1, school = "enchantment",  description = "对60尺内目标下达一个单词命令(感知豁免)" },
     { id = "cure_wounds",     name = "疗伤术",     nameEN = "Cure Wounds",     level = 1, school = "evocation",    description = "触碰一个生物恢复1d8+施法属性调整值的生命值" },
     { id = "detect_magic_c",  name = "侦测魔法",   nameEN = "Detect Magic",    level = 1, school = "divination",   ritual = true, concentration = true, description = "侦测30尺内魔法存在" },
-    { id = "guiding_bolt",    name = "指引之箭",   nameEN = "Guiding Bolt",    level = 1, school = "evocation",    description = "远程法术攻击造成4d6光耀伤害，命中后下次攻击该目标具有优势" },
-    { id = "healing_word",    name = "治疗真言",   nameEN = "Healing Word",    level = 1, school = "evocation",    description = "附赠动作治疗60尺内目标1d4+施法属性调整值的生命值" },
+    { id = "guiding_bolt",    name = "指引箭矢",   nameEN = "Guiding Bolt",    level = 1, school = "evocation",    description = "远程法术攻击造成4d6光耀伤害，命中后下次攻击该目标具有优势" },
+    { id = "healing_word",    name = "治疗之语",   nameEN = "Healing Word",    level = 1, school = "evocation",    description = "附赠动作治疗60尺内目标1d4+施法属性调整值的生命值" },
     { id = "inflict_wounds",  name = "造成伤害",   nameEN = "Inflict Wounds",  level = 1, school = "necromancy",   description = "近战法术攻击造成3d10黯蚀伤害" },
     { id = "sanctuary",       name = "庇护术",     nameEN = "Sanctuary",       level = 1, school = "abjuration",   description = "攻击受保护目标前须通过感知豁免，持续1分钟" },
     { id = "shield_of_faith", name = "信仰之盾",   nameEN = "Shield of Faith", level = 1, school = "abjuration",   concentration = true, description = "目标AC+2，持续专注至多10分钟" },
@@ -83,7 +83,7 @@ spells_builder.CLERIC_SPELLS = {
     -- 3rd level
     { id = "beacon_of_hope",  name = "希望信标",   nameEN = "Beacon of Hope",  level = 3, school = "abjuration",   concentration = true, description = "30尺内盟友感知和死亡豁免具有优势，治疗取最大值" },
     { id = "dispel_magic_c",  name = "解除魔法",   nameEN = "Dispel Magic",    level = 3, school = "abjuration",   description = "终止目标上一个3环以下法术效果" },
-    { id = "mass_healing_word", name = "群体治疗真言", nameEN = "Mass Healing Word", level = 3, school = "evocation", description = "附赠动作治疗60尺内最多6个目标各1d4+施法属性调整值HP" },
+    { id = "mass_healing_word", name = "群体治疗之语", nameEN = "Mass Healing Word", level = 3, school = "evocation", description = "附赠动作治疗60尺内最多6个目标各1d4+施法属性调整值HP" },
     { id = "revivify",        name = "复生术",     nameEN = "Revivify",        level = 3, school = "necromancy",   description = "触碰一个1分钟内死亡的生物使其复活并恢复1点HP(消耗300金币钻石)" },
     { id = "spirit_guardians", name = "灵体护卫",  nameEN = "Spirit Guardians", level = 3, school = "conjuration",  concentration = true, description = "15尺半径内敌方生物速度减半，造成3d8光耀/黯蚀伤害(感知豁免减半)" },
 }

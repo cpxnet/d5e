@@ -10,8 +10,9 @@ local AttackContext = {}
 ---@param defender table Entity
 ---@param weapon table|nil WeaponData
 ---@param isSpellAttack boolean|nil
+---@param overrideAttackBonus number|nil 覆盖攻击加值（法术攻击时传入 spellAttackBonus）
 ---@return table
-function AttackContext.new(attacker, defender, weapon, isSpellAttack)
+function AttackContext.new(attacker, defender, weapon, isSpellAttack, overrideAttackBonus)
     local ctx = RuleContext.new("AttackContext")
 
     ctx.attacker = attacker
@@ -19,10 +20,10 @@ function AttackContext.new(attacker, defender, weapon, isSpellAttack)
     ctx.weapon = weapon
     ctx.isSpellAttack = isSpellAttack or false
 
-    -- 计算攻击加值
+    -- 计算攻击加值: 优先使用显式传入值, 否则读取角色数据
     local charComp = attacker:character()
-    if isSpellAttack then
-        ctx.attackBonus = charComp.attackBonus or 0
+    if overrideAttackBonus then
+        ctx.attackBonus = overrideAttackBonus
     else
         ctx.attackBonus = charComp.attackBonus or 0
     end

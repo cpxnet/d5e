@@ -17,6 +17,7 @@ function PositionComp.new(gx, gy)
         gridX = gx or 0,
         gridY = gy or 0,
         worldPos = nil, -- 由表现层同步
+        node = nil,     -- 3D 场景节点（由 BattleScreen 创建后挂载）
     }
 end
 

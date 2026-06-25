@@ -33,6 +33,9 @@ local C = {
     DISABLED   = {80, 70, 90, 120},
 }
 
+-- ScrollView 滚动条预留宽度 (scrollbarWidth=10 + margin=2 + 额外间距2)
+local SB_PAD = 14
+
 -- 步骤定义
 local STEPS = {
     { id = "class",        label = "职业" },
@@ -105,6 +108,7 @@ local leftSV_ = nil
 local rightSV_ = nil
 local rightPanel_ = nil      -- inner Panel of rightSV_ (for partial rebuild)
 local rebuildDetail_ = nil   -- function() → detailItems table for current step
+local deselectLineage_ = nil -- §2.5: closure to deselect lineage (set by BuildSpeciesStep)
 
 -- ============================================================================
 -- 辅助
@@ -283,11 +287,12 @@ local function BuildClassStep()
         local isSelected = #char_.classLevels > 0 and char_.classLevels[1].classId == classId
 
         table.insert(listItems, SelectionCard(
-            cls.name .. " " .. cls.nameEN,
+            cls.name,
             cls.tag or "",
             info,
             isSelected,
             function(self)
+                if isSelected then return end
                 pushUndo()
                 char_:setStartingClass(classId)
                 char_:initStartingEquipment()
@@ -296,7 +301,7 @@ local function BuildClassStep()
                 char_.expertiseChoices = {}
                 char_.spellSelections = {}
                 char_:recalculate()
-                setDetail(cls.name .. " " .. cls.nameEN, cls.description or "")
+                setDetail(cls.name, cls.description or "")
                 RebuildStep()
             end
         ))
@@ -310,11 +315,11 @@ local function BuildClassStep()
         local cls = selClassId and Classes.get(selClassId)
 
         if cls then
-            setDetail(cls.name .. " " .. cls.nameEN, cls.description or "")
+            setDetail(cls.name, cls.description or "")
 
             -- 职业名称标题
             table.insert(detailItems, UI.Label {
-                text = cls.name .. " " .. cls.nameEN, fontSize = 16, fontColor = C.GOLD, marginBottom = 8,
+                text = cls.name, fontSize = 16, fontColor = C.GOLD, marginBottom = 8,
             })
 
             -- ── 核心数据汇总 ──
@@ -380,7 +385,7 @@ local function BuildClassStep()
                     local scSelected = char_.classLevels[1].subclassId == sc.id
                     local stubLabel = sc.stub and " [即将推出]" or ""
                     local card, setSelFn = SelectionCardEx(
-                        sc.name .. " " .. sc.nameEN .. stubLabel, "", sc.description or "", scSelected,
+                        sc.name .. stubLabel, "", sc.description or "", scSelected,
                         sc.stub and nil or function(self)
                             if char_.classLevels[1].subclassId == sc.id then return end
                             pushUndo()
@@ -409,7 +414,7 @@ local function BuildClassStep()
                 for _, choice in ipairs(fightingStyleFeat.choices) do
                     local fsSelected = char_.fightingStyle == choice.id
                     local card, setSelFn = SelectionCardEx(
-                        choice.name .. " " .. choice.nameEN, "", choice.description, fsSelected,
+                        choice.name, "", choice.description, fsSelected,
                         function(self)
                             if char_.fightingStyle == choice.id then return end
                             pushUndo()
@@ -524,9 +529,9 @@ local function BuildClassStep()
     -- ===== 双列组装 =====
     leftSV_ = UI.ScrollView {
         width = "40%", marginRight = 8, flexShrink = 1,
-        children = { UI.Panel { width = "100%", children = listItems } },
+        children = { UI.Panel { width = "100%", paddingRight = SB_PAD, children = listItems } },
     }
-    rightPanel_ = UI.Panel { width = "100%", children = detailItems }
+    rightPanel_ = UI.Panel { width = "100%", paddingRight = SB_PAD, children = detailItems }
     rightSV_ = UI.ScrollView {
         flexGrow = 1, flexShrink = 1, flexBasis = 0,
         children = { rightPanel_ },
@@ -570,16 +575,14 @@ local function BuildSpeciesStep()
 
         local isSelected = char_.species == spId
         table.insert(listItems, SelectionCard(
-            sp.name .. " " .. sp.nameEN,
+            sp.name,
             subtitle,
             nil,
             isSelected,
             function(self)
+                if isSelected then return end
                 pushUndo()
-                local defaultLineage = nil
-                if sp.lineages and #sp.lineages > 0 then
-                    defaultLineage = sp.lineages[1].id
-                end
+                local defaultLineage = nil  -- §2.5 双层原则：默认不选中子血统
                 local defaultSize = sp.sizeChoice and "medium" or nil
                 local defaultSpellAbility = nil
                 local spellOpts = Species.getLineageSpellAbilityOptions(spId)
@@ -587,7 +590,7 @@ local function BuildSpeciesStep()
                     defaultSpellAbility = spellOpts[1]
                 end
                 applySpecies(spId, defaultLineage, defaultSize, defaultSpellAbility, nil)
-                setDetail(sp.name .. " " .. sp.nameEN, sp.description or "")
+                setDetail(sp.name, sp.description or "")
                 RebuildStep()
             end
         ))
@@ -601,11 +604,11 @@ local function BuildSpeciesStep()
         local sp = selSpId and Species.get(selSpId)
 
         if sp then
-            setDetail(sp.name .. " " .. sp.nameEN, sp.description or "")
+            setDetail(sp.name, sp.description or "")
 
             -- 物种名称标题
             table.insert(detailItems, UI.Label {
-                text = sp.name .. " " .. sp.nameEN, fontSize = 16, fontColor = C.GOLD, marginBottom = 8,
+                text = sp.name, fontSize = 16, fontColor = C.GOLD, marginBottom = 8,
             })
 
             -- ── 核心数据汇总 ──
@@ -711,14 +714,84 @@ local function BuildSpeciesStep()
                 end
             end
 
-            -- ── 子血统选择 ──
+            -- ── 子血统选择（双层原则 §2.5：卡片不内联展开，详情在右列面板） ──
             if sp.lineages and #sp.lineages > 0 then
+                -- 辅助函数：将血统详情展示在右列详情面板
+                local function updateLineageDetail(linId)
+                    if not detailContainer_ then return end
+                    local lin = nil
+                    for _, l in ipairs(sp.lineages) do
+                        if l.id == linId then lin = l; break end
+                    end
+                    if not lin then return end
+                    detailContainer_:ClearChildren()
+                    local items = {}
+                    table.insert(items, UI.Label {
+                        text = lin.name,
+                        fontSize = 16, fontColor = C.GOLD, marginBottom = 8,
+                    })
+                    -- 血统法术
+                    if lin.levelSpells and #lin.levelSpells > 0 then
+                        local charLevel = char_:getCharacterLevel()
+                        table.insert(items, UI.Label {
+                            text = "血统法术", fontSize = 13, fontColor = C.GOLD, marginBottom = 4, marginTop = 4,
+                        })
+                        for _, ls in ipairs(lin.levelSpells) do
+                            local unlocked = charLevel >= ls.level
+                            local typeStr = ls.type == "cantrip" and "戏法" or (ls.type == "spell_1st" and "1环法术" or "2环法术")
+                            table.insert(items, UI.Panel {
+                                flexDirection = "row", justifyContent = "space-between",
+                                width = "100%", backgroundColor = C.BG_LIGHT, borderRadius = 4,
+                                padding = 6, marginBottom = 2,
+                                children = {
+                                    UI.Label {
+                                        text = (unlocked and "" or "[Lv" .. ls.level .. "] ") .. ls.name,
+                                        fontSize = 12,
+                                        fontColor = unlocked and C.TEXT or C.TEXT_DIM,
+                                    },
+                                    UI.Label { text = typeStr, fontSize = 10, fontColor = C.TEXT_DIM },
+                                },
+                            })
+                        end
+                    end
+                    -- 血统特质
+                    if lin.traits and #lin.traits > 0 then
+                        table.insert(items, UI.Label {
+                            text = "血统特质", fontSize = 13, fontColor = C.GOLD, marginBottom = 4, marginTop = 8,
+                        })
+                        for _, t in ipairs(lin.traits) do
+                            table.insert(items, UI.Panel {
+                                width = "100%", backgroundColor = C.BG_LIGHT, borderRadius = 4,
+                                padding = 8, marginBottom = 4,
+                                children = {
+                                    UI.Label { text = t.name, fontSize = 12, fontColor = C.GOLD },
+                                    UI.Label { text = t.description, fontSize = 11, fontColor = C.TEXT_DIM, marginTop = 2 },
+                                },
+                            })
+                        end
+                    end
+                    detailContainer_:AddChild(UI.Panel {
+                        width = "100%",
+                        children = items,
+                    })
+                end
+
                 table.insert(detailItems, UI.Label {
                     text = "子血统选择", fontSize = 14, fontColor = C.GOLD,
                     marginTop = 4, marginBottom = 6,
                 })
                 local linCardSetters = {} ---@type table<string, fun(sel:boolean)>
-                local linDetailPanels = {} ---@type table<string, table> -- linId -> list of panels to show/hide
+
+                -- §2.5 双层原则：取消血统选中，恢复物种默认描述
+                local function deselectLineage()
+                    local prevId = char_.lineage
+                    if not prevId then return end
+                    if linCardSetters[prevId] then linCardSetters[prevId](false) end
+                    pushUndo()
+                    applySpecies(selSpId, nil, char_.sizeChoice, char_.lineageSpellAbility, char_.keenSensesSkill)
+                    setDetail(sp.name, sp.description or "")
+                end
+
                 for _, lin in ipairs(sp.lineages) do
                     local linSelected = char_.lineage == lin.id
                     local linSubtitle = ""
@@ -731,7 +804,6 @@ local function BuildSpeciesStep()
                         end
                         if #parts > 0 then linSubtitle = "L1: " .. table.concat(parts, ", ") end
                     end
-                    -- Lineage traits summary
                     local linDesc = ""
                     if lin.traits and #lin.traits > 0 then
                         local traitNames = {}
@@ -740,83 +812,36 @@ local function BuildSpeciesStep()
                     end
 
                     local card, setSelFn = SelectionCardEx(
-                        lin.name .. " " .. lin.nameEN,
+                        lin.name,
                         linSubtitle,
                         linDesc ~= "" and linDesc or nil,
                         linSelected,
                         function(self)
-                            if char_.lineage == lin.id then return end
+                            -- §2.5 双层原则：再次点击已选中的卡片 → 取消选中
+                            if char_.lineage == lin.id then
+                                deselectLineage()
+                                return
+                            end
                             pushUndo()
-                            -- 取消选中上一个
                             local prevId = char_.lineage
                             if prevId and linCardSetters[prevId] then
                                 linCardSetters[prevId](false)
                             end
-                            if prevId and linDetailPanels[prevId] then
-                                for _, p in ipairs(linDetailPanels[prevId]) do p:Hide() end
-                            end
                             applySpecies(selSpId, lin.id, char_.sizeChoice, char_.lineageSpellAbility, char_.keenSensesSkill)
-                            -- 选中新的
                             linCardSetters[lin.id](true)
-                            if linDetailPanels[lin.id] then
-                                for _, p in ipairs(linDetailPanels[lin.id]) do p:Show() end
-                            end
+                            updateLineageDetail(lin.id)
                         end
                     )
                     linCardSetters[lin.id] = setSelFn
                     table.insert(detailItems, card)
+                end
 
-                    -- 为每个血统预创建详情面板（非选中时隐藏）
-                    local panels = {}
-                    if lin.levelSpells and #lin.levelSpells > 0 then
-                        local charLevel = char_:getCharacterLevel()
-                        local spellPanel = UI.Panel {
-                            width = "100%", backgroundColor = C.BG_LIGHT, borderRadius = 4,
-                            padding = 8, marginLeft = 12, marginBottom = 6,
-                            visible = linSelected,
-                            children = (function()
-                                local spellItems = {}
-                                table.insert(spellItems, UI.Label {
-                                    text = "血统法术", fontSize = 12, fontColor = C.GOLD, marginBottom = 4,
-                                })
-                                for _, ls in ipairs(lin.levelSpells) do
-                                    local unlocked = charLevel >= ls.level
-                                    local typeStr = ls.type == "cantrip" and "戏法" or (ls.type == "spell_1st" and "1环法术" or "2环法术")
-                                    table.insert(spellItems, UI.Panel {
-                                        flexDirection = "row", justifyContent = "space-between",
-                                        width = "100%", marginBottom = 2,
-                                        children = {
-                                            UI.Label {
-                                                text = (unlocked and "" or "[Lv" .. ls.level .. "] ") .. ls.name,
-                                                fontSize = 12,
-                                                fontColor = unlocked and C.TEXT or C.TEXT_DIM,
-                                            },
-                                            UI.Label { text = typeStr, fontSize = 10, fontColor = C.TEXT_DIM },
-                                        },
-                                    })
-                                end
-                                return spellItems
-                            end)(),
-                        }
-                        table.insert(detailItems, spellPanel)
-                        table.insert(panels, spellPanel)
-                    end
-                    if lin.traits and #lin.traits > 0 then
-                        for _, t in ipairs(lin.traits) do
-                            local traitPanel = UI.Panel {
-                                width = "100%", backgroundColor = C.BG_LIGHT, borderRadius = 4,
-                                padding = 8, marginLeft = 12, marginBottom = 4,
-                                visible = linSelected,
-                                children = {
-                                    UI.Label { text = t.name, fontSize = 12, fontColor = C.GOLD },
-                                    UI.Label { text = t.description, fontSize = 11, fontColor = C.TEXT_DIM, marginTop = 2 },
-                                },
-                            }
-                            table.insert(detailItems, traitPanel)
-                            table.insert(panels, traitPanel)
-                        end
-                    end
-                    linDetailPanels[lin.id] = panels
+                -- §2.5 双层原则：保存取消选中闭包，供 rightPanel_ 点击外部时调用
+                deselectLineage_ = deselectLineage
+
+                -- 初始化：已选中血统时，在右列详情面板展示其详情
+                if char_.lineage then
+                    updateLineageDetail(char_.lineage)
                 end
             end
 
@@ -870,9 +895,15 @@ local function BuildSpeciesStep()
     -- ===== 双列组装 =====
     leftSV_ = UI.ScrollView {
         width = "40%", marginRight = 8, flexShrink = 1,
-        children = { UI.Panel { width = "100%", children = listItems } },
+        children = { UI.Panel { width = "100%", paddingRight = SB_PAD, children = listItems } },
     }
-    rightPanel_ = UI.Panel { width = "100%", children = detailItems }
+    rightPanel_ = UI.Panel {
+        width = "100%", paddingRight = SB_PAD, children = detailItems,
+        -- §2.5 双层原则：点击血统卡片区域外 → 取消血统选中
+        onClick = function(self)
+            if deselectLineage_ then deselectLineage_() end
+        end,
+    }
     rightSV_ = UI.ScrollView {
         flexGrow = 1, flexShrink = 1, flexBasis = 0,
         children = { rightPanel_ },
@@ -920,11 +951,12 @@ local function BuildBackgroundStep()
         local isSelected = char_.background == bgId
 
         table.insert(listItems, SelectionCard(
-            bg.name .. " " .. bg.nameEN,
+            bg.name,
             subtitle,
             nil,
             isSelected,
             function(self)
+                if isSelected then return end
                 pushUndo()
                 char_:setBackground(bgId)
                 local newFeats = {}
@@ -939,7 +971,7 @@ local function BuildBackgroundStep()
                     char_:addOriginFeat(bg.originFeat, "background")
                 end
                 char_:recalculate()
-                setDetail(bg.name .. " " .. bg.nameEN, bg.description or "")
+                setDetail(bg.name, bg.description or "")
                 RebuildStep()
             end
         ))
@@ -953,11 +985,11 @@ local function BuildBackgroundStep()
         local bg = selBgId and Backgrounds.get(selBgId)
 
         if bg then
-            setDetail(bg.name .. " " .. bg.nameEN, bg.description or "")
+            setDetail(bg.name, bg.description or "")
 
             -- 背景名称标题
             table.insert(detailItems, UI.Label {
-                text = bg.name .. " " .. bg.nameEN, fontSize = 16, fontColor = C.GOLD, marginBottom = 8,
+                text = bg.name, fontSize = 16, fontColor = C.GOLD, marginBottom = 8,
             })
 
             -- ── 核心数据汇总 ──
@@ -1027,7 +1059,7 @@ local function BuildBackgroundStep()
                         width = "100%", backgroundColor = C.BG_LIGHT, borderRadius = 4,
                         padding = 10, marginBottom = 4,
                         children = {
-                            UI.Label { text = feat.name .. " " .. feat.nameEN, fontSize = 13, fontColor = C.GOLD },
+                            UI.Label { text = feat.name, fontSize = 13, fontColor = C.GOLD },
                             UI.Label { text = feat.description, fontSize = 11, fontColor = C.TEXT_DIM, marginTop = 4, lineHeight = 1.4 },
                         },
                     })
@@ -1051,9 +1083,9 @@ local function BuildBackgroundStep()
     -- ===== 双列组装 =====
     leftSV_ = UI.ScrollView {
         width = "40%", marginRight = 8, flexShrink = 1,
-        children = { UI.Panel { width = "100%", children = listItems } },
+        children = { UI.Panel { width = "100%", paddingRight = SB_PAD, children = listItems } },
     }
-    rightPanel_ = UI.Panel { width = "100%", children = detailItems }
+    rightPanel_ = UI.Panel { width = "100%", paddingRight = SB_PAD, children = detailItems }
     rightSV_ = UI.ScrollView {
         flexGrow = 1, flexShrink = 1, flexBasis = 0,
         children = { rightPanel_ },
@@ -1431,15 +1463,11 @@ local function BuildProficienciesStep()
             fontSize = 12, fontColor = C.TEXT_DIM, marginBottom = 6,
         })
 
-        -- 可选: 所有已熟练技能
+        -- 可选: 所有已熟练技能（从 computed 汇总，自动去重所有来源）
         local allProfSkills = {}
-        for _, sk in ipairs(char_.classSkillChoices or {}) do
+        local profMap = char_.computed and char_.computed.skillProficiencies or {}
+        for sk in pairs(profMap) do
             allProfSkills[#allProfSkills + 1] = sk
-        end
-        if bgData then
-            for _, sk in ipairs(bgData.skillProficiencies or {}) do
-                allProfSkills[#allProfSkills + 1] = sk
-            end
         end
         table.sort(allProfSkills)
 
@@ -1544,12 +1572,9 @@ local function BuildSpellsStep()
     -- 当前选择
     local sel = char_.spellSelections[classId] or {}
     local selectedCantrips = sel.cantrips or {}
-    local selectedSpells = sel.knownSpells or sel.preparedSpells or sel.spellbook or {}
 
     local selectedCantripSet = {}
     for _, s in ipairs(selectedCantrips) do selectedCantripSet[s] = true end
-    local selectedSpellSet = {}
-    for _, s in ipairs(selectedSpells) do selectedSpellSet[s] = true end
 
     -- 戏法数量
     local cantripsNeeded = 0
@@ -1557,10 +1582,22 @@ local function BuildSpellsStep()
         cantripsNeeded = SpellsBuilder.getCantripsKnownCount(castInfo.cantripsKnown, cl.level)
     end
 
+    -- 是否为法术书施法者(法师)
+    local isSpellbookCaster = castInfo.spellbookStart ~= nil
+
     -- 环级法术数量
-    local spellsNeeded = 0
-    if castInfo.type == "prepared" then
-        -- 准备型: WIS/INT mod + class level
+    local spellbookNeeded = 0  -- 法术书需选数量
+    local preparedNeeded = 0   -- 准备法术需选数量
+    local spellsNeeded = 0     -- 非法术书施法者的选择数量
+
+    if isSpellbookCaster then
+        -- 法术书施法者(法师): 两阶段
+        spellbookNeeded = castInfo.spellbookStart or 6
+        local abilityIdx = ({STR=1,DEX=2,CON=3,INT=4,WIS=5,CHA=6})[castInfo.ability] or 4
+        local abilityMod = char_.computed and char_.computed.abilityMods[abilityIdx] or 0
+        preparedNeeded = SpellsBuilder.getPreparedCount(abilityMod, cl.level)
+    elseif castInfo.type == "prepared" then
+        -- 准备型(牧师等): 直接从完整列表准备
         local abilityIdx = ({STR=1,DEX=2,CON=3,INT=4,WIS=5,CHA=6})[castInfo.ability] or 4
         local abilityMod = char_.computed and char_.computed.abilityMods[abilityIdx] or 0
         spellsNeeded = SpellsBuilder.getPreparedCount(abilityMod, cl.level)
@@ -1569,10 +1606,14 @@ local function BuildSpellsStep()
         if castInfo.spellsKnown then
             spellsNeeded = castInfo.spellsKnown[cl.level] or 0
         end
-    elseif castInfo.type == "spellbook" then
-        -- 法术书: 6 spells at L1
-        spellsNeeded = 6
     end
+
+    -- 当前已选数据
+    local selectedSpellbook = sel.spellbook or {}
+    local selectedPrepared = sel.preparedSpells or {}
+    local selectedSpells = sel.knownSpells or sel.preparedSpells or {} -- 非法术书施法者用
+    local selectedSpellSet = {}
+    for _, s in ipairs(selectedSpells) do selectedSpellSet[s] = true end
 
     -- ===== 戏法 =====
     if cantripsNeeded > 0 then
@@ -1619,10 +1660,175 @@ local function BuildSpellsStep()
     end
 
     -- ===== 环级法术 =====
-    if maxSpellLevel >= 1 and spellsNeeded > 0 then
+    if maxSpellLevel >= 1 and isSpellbookCaster and spellbookNeeded > 0 then
+        -- ==========================================
+        -- 法术书施法者(法师): 两阶段选择
+        -- ==========================================
         local leveled = SpellsBuilder.getLeveledSpells(spellListClass, maxSpellLevel)
-        local spellFieldName = castInfo.type == "prepared" and "preparedSpells" or
-                               (castInfo.type == "spellbook" and "spellbook" or "knownSpells")
+
+        -- ---- 阶段1: 法术书 ----
+        local selectedSpellbookSet = {}
+        for _, s in ipairs(selectedSpellbook) do selectedSpellbookSet[s] = true end
+
+        table.insert(rows, UI.Divider { spacing = 8, color = C.BORDER })
+        table.insert(rows, UI.Label {
+            text = string.format("法术书 (已选 %d/%d)", #selectedSpellbook, spellbookNeeded),
+            fontSize = 16, fontColor = C.GOLD, marginBottom = 4,
+        })
+        table.insert(rows, UI.Label {
+            text = "选择写入法术书的法术，之后从中准备每日可用法术",
+            fontSize = 12, fontColor = C.TEXT_DIM, marginBottom = 8,
+        })
+
+        for spellLvl = 1, maxSpellLevel do
+            local spellsAtLevel = {}
+            for _, spell in ipairs(leveled) do
+                if spell.level == spellLvl then
+                    table.insert(spellsAtLevel, spell)
+                end
+            end
+            if #spellsAtLevel == 0 then goto nextBookLevel end
+
+            table.insert(rows, UI.Label {
+                text = string.format("%d环", spellLvl),
+                fontSize = 13, fontColor = C.TEXT_DIM, marginBottom = 2, marginTop = 4,
+            })
+
+            local chips = {}
+            for _, spell in ipairs(spellsAtLevel) do
+                local isSel = selectedSpellbookSet[spell.id] or false
+                local tags = ""
+                if spell.ritual then tags = tags .. " [仪式]" end
+                if spell.concentration then tags = tags .. " [专注]" end
+                table.insert(chips, ToggleChip(
+                    spell.name .. tags,
+                    isSel, false,
+                    function(self)
+                        pushUndo()
+                        local newBook = {}
+                        local wasSelected = false
+                        for _, s in ipairs(selectedSpellbook) do
+                            if s == spell.id then wasSelected = true
+                            else table.insert(newBook, s) end
+                        end
+                        if not wasSelected then
+                            if #newBook < spellbookNeeded then
+                                table.insert(newBook, spell.id)
+                            else
+                                newBook[#newBook] = spell.id
+                            end
+                        end
+                        -- 从法术书移除的法术也要从准备列表移除
+                        local removedSet = {}
+                        local newBookSet = {}
+                        for _, s in ipairs(newBook) do newBookSet[s] = true end
+                        local newPrep = {}
+                        for _, s in ipairs(selectedPrepared) do
+                            if newBookSet[s] then
+                                table.insert(newPrep, s)
+                            end
+                        end
+                        local newSel = {}
+                        for k, v in pairs(sel) do newSel[k] = v end
+                        newSel.spellbook = newBook
+                        newSel.preparedSpells = newPrep
+                        char_:setSpellSelections(classId, newSel)
+                        setDetail(spell.name, spell.description or "")
+                        RebuildStep()
+                    end
+                ))
+            end
+            table.insert(rows, UI.Panel {
+                flexDirection = "row", flexWrap = "wrap", gap = 6, marginBottom = 6,
+                children = chips,
+            })
+            ::nextBookLevel::
+        end
+
+        -- ---- 阶段2: 准备法术 (从法术书中选) ----
+        if #selectedSpellbook > 0 then
+            local selectedPreparedSet = {}
+            for _, s in ipairs(selectedPrepared) do selectedPreparedSet[s] = true end
+
+            table.insert(rows, UI.Divider { spacing = 12, color = C.GOLD })
+            table.insert(rows, UI.Label {
+                text = string.format("准备法术 (已选 %d/%d)", #selectedPrepared, preparedNeeded),
+                fontSize = 16, fontColor = {180, 140, 255, 255}, marginBottom = 4,
+            })
+            table.insert(rows, UI.Label {
+                text = "从法术书中选择每日准备的法术",
+                fontSize = 12, fontColor = C.TEXT_DIM, marginBottom = 8,
+            })
+
+            -- 从法术书中列出可准备的法术(按环级分组)
+            local bookSpellData = {}
+            for _, spell in ipairs(leveled) do
+                if selectedSpellbookSet[spell.id] then
+                    table.insert(bookSpellData, spell)
+                end
+            end
+
+            for spellLvl = 1, maxSpellLevel do
+                local spellsAtLevel = {}
+                for _, spell in ipairs(bookSpellData) do
+                    if spell.level == spellLvl then
+                        table.insert(spellsAtLevel, spell)
+                    end
+                end
+                if #spellsAtLevel == 0 then goto nextPrepLevel end
+
+                table.insert(rows, UI.Label {
+                    text = string.format("%d环", spellLvl),
+                    fontSize = 13, fontColor = C.TEXT_DIM, marginBottom = 2, marginTop = 4,
+                })
+
+                local chips = {}
+                for _, spell in ipairs(spellsAtLevel) do
+                    local isSel = selectedPreparedSet[spell.id] or false
+                    local tags = ""
+                    if spell.ritual then tags = tags .. " [仪式]" end
+                    if spell.concentration then tags = tags .. " [专注]" end
+                    table.insert(chips, ToggleChip(
+                        spell.name .. tags,
+                        isSel, false,
+                        function(self)
+                            pushUndo()
+                            local newPrep = {}
+                            local wasSelected = false
+                            for _, s in ipairs(selectedPrepared) do
+                                if s == spell.id then wasSelected = true
+                                else table.insert(newPrep, s) end
+                            end
+                            if not wasSelected then
+                                if #newPrep < preparedNeeded then
+                                    table.insert(newPrep, spell.id)
+                                else
+                                    newPrep[#newPrep] = spell.id
+                                end
+                            end
+                            local newSel = {}
+                            for k, v in pairs(sel) do newSel[k] = v end
+                            newSel.preparedSpells = newPrep
+                            char_:setSpellSelections(classId, newSel)
+                            setDetail(spell.name, spell.description or "")
+                            RebuildStep()
+                        end
+                    ))
+                end
+                table.insert(rows, UI.Panel {
+                    flexDirection = "row", flexWrap = "wrap", gap = 6, marginBottom = 6,
+                    children = chips,
+                })
+                ::nextPrepLevel::
+            end
+        end
+
+    elseif maxSpellLevel >= 1 and spellsNeeded > 0 then
+        -- ==========================================
+        -- 非法术书施法者(牧师/已知型): 原有逻辑
+        -- ==========================================
+        local leveled = SpellsBuilder.getLeveledSpells(spellListClass, maxSpellLevel)
+        local spellFieldName = castInfo.type == "prepared" and "preparedSpells" or "knownSpells"
 
         table.insert(rows, UI.Divider { spacing = 8, color = C.BORDER })
 
@@ -1747,8 +1953,8 @@ local function BuildSidebar()
             UI.Panel {
                 flexDirection = "row", gap = 8, marginBottom = 8,
                 children = {
-                    UI.Label { text = string.format("HP %d", comp.hp or 0), fontSize = 12, fontColor = C.SUCCESS },
-                    UI.Label { text = string.format("AC %d", comp.ac or 0), fontSize = 12, fontColor = C.ACCENT },
+                    UI.Label { text = string.format("生命值 %d", comp.hp or 0), fontSize = 12, fontColor = C.SUCCESS },
+                    UI.Label { text = string.format("护甲 %d", comp.ac or 0), fontSize = 12, fontColor = C.ACCENT },
                 },
             },
             UI.Divider { spacing = 4, color = C.BORDER },
@@ -2107,7 +2313,7 @@ function RebuildStep(rightOnly)
         if stepId == "abilities" or stepId == "proficiencies" or stepId == "spells" then
             stepContainer_:AddChild(UI.ScrollView {
                 width = "100%", height = "100%",
-                children = { content },
+                children = { UI.Panel { width = "100%", paddingRight = SB_PAD, children = { content } } },
             })
         else
             stepContainer_:AddChild(content)
@@ -2173,7 +2379,7 @@ function RebuildAll()
                 width = 240, backgroundColor = C.BG_MID,
                 borderLeftWidth = 1, borderColor = C.BORDER,
                 padding = 0,
-                children = { detailContainer_ },
+                children = { UI.Panel { width = "100%", paddingRight = SB_PAD, children = { detailContainer_ } } },
             },
         },
     })
@@ -2199,7 +2405,7 @@ function CharBuilderScreen.Init(params)
 
     -- 加载或新建角色 (同步, SaveManager 已在 CharLibrary 中初始化)
     if params.charId then
-        char_ = SaveManager.LoadCharacter(params.charId) or BCC.New("New Hero")
+        char_ = SaveManager.LoadCharacter(params.charId) or BCC.New("新英雄")
     else
         char_ = BCC.New("")
     end

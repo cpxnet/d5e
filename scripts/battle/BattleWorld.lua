@@ -43,7 +43,22 @@ function BattleWorld.new(config)
 
         -- 战斗结果
         result = nil,  -- {winner="player"|"enemy", reason="..."}
+
+        -- UI 日志桥接（由 BattleScreen 注入 BMS.Log）
+        combatLog = nil,
+
+        -- 波次回调：当前波所有敌人全灭时调用
+        -- 若存在更多波次，外部应刷怪并返回 true；否则返回 false/nil 以结束战斗
+        onWaveCleared = nil,
     }
+
+    --- 向 UI 日志面板输出信息（防御性调用）
+    ---@param msg string
+    function world:log(msg)
+        if self.combatLog then
+            self.combatLog(msg)
+        end
+    end
 
     --- 添加实体
     ---@param entity table Entity
@@ -118,6 +133,15 @@ function BattleWorld.new(config)
         local enemyDefeated = self.turnManager:isTeamDefeated("enemy")
 
         if enemyDefeated then
+            -- 询问上层是否有更多波次可以刷入
+            if self.onWaveCleared then
+                local moreWaves = self.onWaveCleared()
+                if moreWaves then
+                    -- 外部已同步刷怪完毕，继续战斗
+                    return
+                end
+            end
+            -- 无更多波次，玩家胜利
             self.state = WorldState.ENDING
             self.result = { winner = "player", reason = "所有敌人被击败" }
             self.logger:info("=== 战斗结束：玩家胜利! ===")
@@ -170,6 +194,32 @@ function BattleWorld.new(config)
         for _, entity in ipairs(self.entities) do
             if entity.team ~= team and entity.isAlive then
                 table.insert(result, entity)
+            end
+        end
+        return result
+    end
+
+    --- 查询指定格子列表上的存活实体
+    ---@param tiles table { {x=, z=}, ... } AoEShapes 返回的格子列表（z对应gridY）
+    ---@param excludeEntity table|nil 要排除的实体（通常是施法者）
+    ---@return table Entity[]
+    function world:getEntitiesOnTiles(tiles, excludeEntity)
+        -- 构建格子快速查找集合
+        local tileSet = {}
+        for _, t in ipairs(tiles) do
+            local key = t.x .. "," .. (t.z or t.y or 0)
+            tileSet[key] = true
+        end
+        local result = {}
+        for _, entity in ipairs(self.entities) do
+            if entity.isAlive and entity ~= excludeEntity then
+                local pos = entity:position()
+                if pos then
+                    local key = pos.gridX .. "," .. pos.gridY
+                    if tileSet[key] then
+                        table.insert(result, entity)
+                    end
+                end
             end
         end
         return result

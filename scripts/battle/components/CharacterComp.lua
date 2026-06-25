@@ -71,6 +71,30 @@ function CharacterComp.new(data)
         attackBonus = data.attackBonus or 0,
         -- 伤害骰（阶段一简化，如 {count=1, sides=8, bonus=3, type="slashing"}）
         damageDice = data.damageDice or {count = 1, sides = 4, bonus = 0, type = "bludgeoning"},
+
+        -- Snapshot 新增字段
+        darkvision = data.darkvision or 0,
+        resistances = data.resistances or {},         -- { [damageType] = true }
+        conditionAdvantages = data.conditionAdvantages or {},  -- { [condition] = true }
+        conditionImmunities = data.conditionImmunities or {},  -- { [condition] = true }
+        passiveTags = data.passiveTags or {},          -- { [tag] = effect_table }
+        features = data.features or {},               -- { {id, name, classId, level}, ... }
+        cantrips = data.cantrips or {},               -- { spellId, ... }
+        knownSpells = data.knownSpells or {},          -- { spellId, ... }
+        equippedWeapons = data.equippedWeapons or {},  -- { {weaponId, attackBonus, damage, ...}, ... }
+        classLevels = data.classLevels or {},          -- { {classId, level, subclassId?}, ... }
+        level = data.level or 1,
+
+        -- 主武器 ID（引用 weapons.lua 的 key，如 "scimitar"、"shortbow"）
+        weaponId = data.weaponId or nil,
+
+        -- 武器精通列表 (weapon_mastery)
+        weaponMasteries = data.weaponMasteries or {},  -- { "greatsword", "longsword", ... }
+
+        -- 武器组系统 (P2)
+        weaponSets = data.weaponSets or nil,           -- { [1]={mainHand, offHand}, [2]={mainHand, offHand} }
+        activeWeaponSet = data.activeWeaponSet or 1,   -- 当前激活的武器组 (1 或 2)
+        offHandWeapon = data.offHandWeapon or nil,     -- 可用于攻击的副手武器（盾牌不算）
     }
 end
 

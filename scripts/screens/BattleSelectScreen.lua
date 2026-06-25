@@ -23,8 +23,19 @@ local BattleSelectScreen = {}
 ---@param maps table
 ---@return table UI 节点
 local function CreateEncounterCard(encId, enc, maps)
-    local playerCount = enc.playerParty and #enc.playerParty or 0
-    local enemyCount = enc.enemyParty and #enc.enemyParty or 0
+    -- v2: recommendedPlayers + enemyWaves；v1: playerParty + enemyParty
+    local playerCount = enc.recommendedPlayers
+        or (enc.playerParty and #enc.playerParty or 0)
+    local enemyCount = 0
+    if enc.enemyWaves then
+        for _, wave in ipairs(enc.enemyWaves) do
+            for _, m in ipairs(wave.monsters or {}) do
+                enemyCount = enemyCount + (m.count or 1)
+            end
+        end
+    elseif enc.enemyParty then
+        enemyCount = #enc.enemyParty
+    end
     local map = enc.mapId and maps[enc.mapId]
     local mapName = (map and map.name) or "地图缺失"
 

@@ -17,6 +17,7 @@
 local BattleBase = require("battle.BattleBase")
 local AnimQueue = require("battle.presentation.AnimQueue")
 local EventHandlers = require("battle.presentation.EventHandlers")
+local DamageTypes = require("battle.data.damage_types")
 
 local WorldState = BattleBase.WorldState
 
@@ -85,6 +86,14 @@ function Presentation.new(world, opts)
         -- 帧末：战斗结束检查
         self:_checkBattleEnd()
 
+        -- Phase 5 可能产生新事件（如 StartTurnStep 发布 TurnStartEvent）
+        -- 必须在检查 presentationEvents 之前再次分发，
+        -- 否则 EventHandlers 收不到事件、AnimQueue 为空，
+        -- WAITING_PRESENTATION 会被 pres:update() 立刻解除导致卡死
+        if #self.eventBus._buffer > 0 then
+            self.eventBus:dispatchBuffered(self)
+        end
+
         -- 帧末：表现层等待检查
         if self.eventBus:hasPendingPresentation() then
             if pres.skipAnimations then
@@ -95,6 +104,8 @@ function Presentation.new(world, opts)
                 -- 暂停世界，等待动画队列清空
                 self.eventBus:consumePresentationEvents()
                 self.state = WorldState.WAITING_PRESENTATION
+                print(string.format("[Pres] ⏸ World→WAITING_PRESENTATION animQueue=%s",
+                    pres.animQueue:currentEntryInfo()))
             end
         end
     end
@@ -115,6 +126,7 @@ function Presentation.new(world, opts)
 
         -- 动画全部播完 → 恢复世界
         if self.animQueue:isEmpty() and self.world.state == WorldState.WAITING_PRESENTATION then
+            print("[Pres] ▶ animQueue 清空 → resumeFromPresentation()")
             self.world:resumeFromPresentation()
         end
     end
@@ -177,15 +189,9 @@ function Presentation._buildAdapter(pres)
     function adapter.animateProjectile(attacker, target, spell, onComplete)
         local vfx = getVFX()
         if vfx and vfx.AnimateProjectile then
-            -- 默认紫色投射物
             local r, g, b = 0.6, 0.3, 1.0
             if spell and spell.damageType then
-                local dt = spell.damageType
-                if dt == "火焰" then r, g, b = 1.0, 0.4, 0.1
-                elseif dt == "闪电" then r, g, b = 0.4, 0.7, 1.0
-                elseif dt == "寒冷" then r, g, b = 0.5, 0.8, 1.0
-                elseif dt == "力场" then r, g, b = 0.5, 0.8, 1.0
-                end
+                r, g, b = DamageTypes.getColor3D(spell.damageType)
             end
             vfx.AnimateProjectile(attacker, target, r, g, b, onComplete)
         elseif onComplete then
@@ -193,10 +199,10 @@ function Presentation._buildAdapter(pres)
         end
     end
 
-    function adapter.animateDamage(target, onComplete)
+    function adapter.animateDamage(target, onComplete, attacker)
         local vfx = getVFX()
         if vfx and vfx.AnimateDamage then
-            vfx.AnimateDamage(target, onComplete)
+            vfx.AnimateDamage(target, onComplete, attacker)
         elseif onComplete then
             onComplete()
         end
@@ -211,12 +217,34 @@ function Presentation._buildAdapter(pres)
         end
     end
 
-    function adapter.animateMove(mover, fromX, fromY, toX, toY, onComplete)
+    function adapter.animateRevive(target, onComplete)
+        local vfx = getVFX()
+        if vfx and vfx.AnimateRevive then
+            vfx.AnimateRevive(target, onComplete)
+        elseif onComplete then
+            onComplete()
+        end
+    end
+
+    function adapter.animateMove(mover, fromX, fromY, toX, toY, fullPath, onComplete)
         local vfx = getVFX()
         if vfx and vfx.AnimateMove then
-            -- AnimateMove 需要 character + path
-            -- path 格式: { {gx=X, gz=Z}, ... }
-            local path = { { gx = toX, gz = toY } }
+            -- 优先使用 MoveStep 传入的完整寻路路径（逐格跳跃）
+            -- 回退: 仅用终点构造单格路径（直线滑行）
+            local path = fullPath and #fullPath > 0 and fullPath or { { gx = toX, gz = toY } }
+
+            -- 防御性 node 查找：确保 VFX 能获取到 3D 节点
+            -- Entity 使用 metatable 代理 .node → PositionComp.node
+            -- 如果代理失效，直接从 PositionComp 获取
+            if mover and not mover.node then
+                local pos = mover.position and mover:position() or nil
+                if pos and pos.node then
+                    print(string.format("[Presentation] WARN: mover.node 为 nil 但 posComp.node 存在, 手动修复: %s",
+                        tostring(mover.name or "?")))
+                    rawset(mover, "_fallbackNode", pos.node)
+                end
+            end
+
             vfx.AnimateMove(mover, path, onComplete)
         elseif onComplete then
             onComplete()
@@ -232,11 +260,7 @@ function Presentation._buildAdapter(pres)
                 if eff.type == "direct_damage" or eff.type == "ranged_attack" then
                     -- 投射物飞向第一个目标
                     if targets and #targets > 0 then
-                        local r, g, b = 0.6, 0.3, 1.0
-                        if eff.damageType == "火焰" then r, g, b = 1.0, 0.4, 0.1
-                        elseif eff.damageType == "闪电" then r, g, b = 0.4, 0.7, 1.0
-                        elseif eff.damageType == "力场" then r, g, b = 0.5, 0.8, 1.0
-                        end
+                        local r, g, b = DamageTypes.getColor3D(eff.damageType)
                         vfx.AnimateProjectile(caster, targets[1], r, g, b, onComplete)
                         return
                     end
@@ -244,10 +268,7 @@ function Presentation._buildAdapter(pres)
                     -- AoE 闪光
                     if targets and #targets > 0 and targets[1].node then
                         local pos = targets[1].node.position
-                        local r, g, b = 0.8, 0.4, 0.1
-                        if eff.damageType == "闪电" then r, g, b = 0.4, 0.7, 1.0
-                        elseif eff.damageType == "寒冷" then r, g, b = 0.5, 0.8, 1.0
-                        end
+                        local r, g, b = DamageTypes.getColor3D(eff.damageType)
                         vfx.AnimateSpellFlash(pos, r, g, b, onComplete)
                         return
                     end
@@ -345,7 +366,7 @@ function Presentation._buildAdapter(pres)
     function adapter.showDamageNumber(target, amount, damageType, isCritical)
         local ft = getFT()
         if ft and ft.ShowDamage then
-            ft.ShowDamage(target, amount, 0, damageType)
+            ft.ShowDamage(target, amount, 0, damageType, isCritical)
         end
     end
 

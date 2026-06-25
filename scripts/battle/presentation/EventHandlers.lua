@@ -81,22 +81,21 @@ function EventHandlers.new(eventBus, animQueue, adapter)
             eventType = "AttackResultEvent",
             duration = 0,
             onStart = function()
-                -- 显示命中/未命中提示
-                if not isHit then
-                    callAdapter("showMiss", defender)
-                elseif event.isCritical then
-                    callAdapter("showStatusText", defender, "暴击!", 255, 200, 50)
+                -- miss/暴击飘字延迟到攻击动画完成（子弹命中）时显示
+                local function onAttackAnimDone()
+                    if not isHit then
+                        callAdapter("showMiss", defender)
+                    elseif event.isCritical then
+                        callAdapter("showStatusText", defender, "暴击!", 255, 200, 50)
+                    end
+                    animDone = true
                 end
 
                 -- 播放攻击动画
                 if isMelee then
-                    callAdapter("animateMelee", attacker, defender, function()
-                        animDone = true
-                    end)
+                    callAdapter("animateMelee", attacker, defender, onAttackAnimDone)
                 else
-                    callAdapter("animateProjectile", attacker, defender, nil, function()
-                        animDone = true
-                    end)
+                    callAdapter("animateProjectile", attacker, defender, nil, onAttackAnimDone)
                 end
             end,
             onUpdate = function(dt)
@@ -117,13 +116,14 @@ function EventHandlers.new(eventBus, animQueue, adapter)
             eventType = "DamageEvent",
             duration = 0,
             onStart = function()
-                -- 浮动伤害数字
+                -- 浮动伤害数字：使用 displayDamage（HP截断前的原始输出值）
                 local dmgType = event.damages and event.damages[1] and event.damages[1].type or nil
-                callAdapter("showDamageNumber", target, totalDamage, dmgType, event.isCritical)
-                -- 受击闪烁
+                local shownDamage = event.displayDamage or totalDamage
+                callAdapter("showDamageNumber", target, shownDamage, dmgType, event.isCritical)
+                -- 受击闪烁 (传入攻击者用于转向)
                 callAdapter("animateDamage", target, function()
                     animDone = true
-                end)
+                end, event.source)
             end,
             onUpdate = function(dt)
                 return animDone
@@ -142,10 +142,70 @@ function EventHandlers.new(eventBus, animQueue, adapter)
             eventType = "EntityDeathEvent",
             duration = 0,
             onStart = function()
-                callAdapter("showStatusText", entity, "倒下!", 255, 60, 60)
+                -- 不飘字，直接播放死亡动画（怪物：侧翻后沉入地面消失）
                 callAdapter("animateDeath", entity, function()
                     animDone = true
                 end)
+            end,
+            onUpdate = function(dt)
+                return animDone
+            end,
+        })
+    end)
+
+    --================================================================
+    -- 实体濒死事件（HP归零但未死亡的玩家角色）
+    --================================================================
+    eventBus:subscribe("EntityDyingEvent", function(event)
+        local entity = event.entity
+
+        local animDone = false
+        animQueue:enqueue({
+            eventType = "EntityDyingEvent",
+            duration = 0,
+            onStart = function()
+                -- 不飘字，直接播放倒地动画（玩家：侧翻保持倒地）
+                callAdapter("animateDeath", entity, function()
+                    animDone = true
+                end)
+            end,
+            onUpdate = function(dt)
+                return animDone
+            end,
+        })
+    end)
+
+    --================================================================
+    -- 死亡豁免事件（自然20复活 / 3次成功稳定 / 失败）
+    --================================================================
+    eventBus:subscribe("DeathSaveEvent", function(event)
+        local entity = event.entity
+        local result = event.result
+
+        local animDone = false
+        animQueue:enqueue({
+            eventType = "DeathSaveEvent",
+            duration = 0,
+            onStart = function()
+                if result == "revived" then
+                    -- 自然20: 恢复1HP，模型站起
+                    callAdapter("showStatusText", entity, "奇迹复苏!", 120, 255, 120)
+                    callAdapter("animateRevive", entity, function()
+                        animDone = true
+                    end)
+                elseif result == "stabilized" then
+                    callAdapter("showStatusText", entity, "稳定!", 180, 220, 180)
+                    animDone = true
+                elseif result == "success" then
+                    callAdapter("showStatusText", entity, "豁免成功", 200, 255, 200)
+                    animDone = true
+                elseif result == "critical_failure" then
+                    callAdapter("showStatusText", entity, "大失败!", 255, 60, 60)
+                    animDone = true
+                else
+                    callAdapter("showStatusText", entity, "豁免失败", 255, 160, 100)
+                    animDone = true
+                end
             end,
             onUpdate = function(dt)
                 return animDone
@@ -164,6 +224,7 @@ function EventHandlers.new(eventBus, animQueue, adapter)
             onStart = function()
                 callAdapter("animateMove", event.mover,
                     event.fromX, event.fromY, event.toX, event.toY,
+                    event.path,
                     function()
                         animDone = true
                     end)
@@ -231,9 +292,19 @@ function EventHandlers.new(eventBus, animQueue, adapter)
             duration = 0,
             onStart = function()
                 callAdapter("showHealNumber", event.target, event.healAmount)
-                callAdapter("animateHeal", event.target, event.healAmount, function()
-                    animDone = true
-                end)
+                if event.wasRevived then
+                    -- 从濒死状态治愈: 先播治疗动画，完成后让模型站起
+                    callAdapter("showStatusText", event.target, "复活!", 120, 255, 120)
+                    callAdapter("animateHeal", event.target, event.healAmount, function()
+                        callAdapter("animateRevive", event.target, function()
+                            animDone = true
+                        end)
+                    end)
+                else
+                    callAdapter("animateHeal", event.target, event.healAmount, function()
+                        animDone = true
+                    end)
+                end
             end,
             onUpdate = function(dt)
                 return animDone
@@ -244,13 +315,18 @@ function EventHandlers.new(eventBus, animQueue, adapter)
     --================================================================
     -- 状态施加事件
     --================================================================
+    -- HP归零时附带的状态不飘字（死亡动画本身已经表达了）
+    local silentConditions = { unconscious = true }
+
     eventBus:subscribe("ConditionAppliedEvent", function(event)
         local animDone = false
         animQueue:enqueue({
             eventType = "ConditionAppliedEvent",
             duration = 0,
             onStart = function()
-                callAdapter("showStatusText", event.target, event.conditionId, 200, 160, 255)
+                if not silentConditions[event.conditionId] then
+                    callAdapter("showStatusText", event.target, event.conditionId, 200, 160, 255)
+                end
                 callAdapter("animateConditionApplied", event.target, event.conditionId, function()
                     animDone = true
                 end)
